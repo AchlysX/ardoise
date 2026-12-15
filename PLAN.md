@@ -71,3 +71,11 @@ Rebrand and rebuild of Quest Log. Decisions below were settled in the grilling r
 - Cloudflare: Workers-per-account limit not confirmed; check the limits page before building several.
 - Supabase free plan has 2 active projects; Ardoise may need a slot the owner's other apps already use.
 - Research on productivity methods was mostly vendor content; the review and "plan my day" features are design judgement, not proven.
+
+## Status (updated 2026-12-15)
+- Phase 1 is DONE and committed on branch `ardoise`: rebrand, ES-module split, design system, Inbox/Today/Upcoming/Someday/Archive, quick capture, task editor (notes, date, time, priority, estimate), timer as time log, schema migration SQL.
+- NOT yet done: `supabase-setup.sql` has not been run on the live database (the owner runs it themselves after reading it), so real sync is untested. Nothing is deployed. The branch is not merged into `main`.
+- The owner has not yet chosen a logo (options in `design/logo-options.html`; the app uses option A).
+- Resolved: Reminders accent is ochre. Reuse the existing Supabase project. Guests keep tasks and notes only.
+- Next: phase 2 (areas, projects, tags, checklists, clickable links, images, smart capture with typed French dates and `#area` / `!priority` parsing, auto-categorize suggestions, drag-to-reorder, swipe gestures). Then phases 3 to 7 as listed above.
+- Known gaps in phase 1: no swipe gestures, no drag reorder, date entry is chips plus a native picker (no typed parsing), no areas/projects UI yet (tables exist), `linear()` spring easing and iPhone Safari not tested on a real device.
