@@ -1,0 +1,73 @@
+# Ardoise: plan (draft, nothing built yet)
+
+Rebrand and rebuild of Quest Log. Decisions below were settled in the grilling rounds.
+
+## Principles
+- Serious productivity tool: no XP, levels, badges, bosses, streaks, confetti or sounds.
+- Static PWA, vanilla JS split into modules (no framework, no build step), Supabase, Cloudflare Pages.
+- Offline-first with sync, as today.
+- Work on branch `ardoise`; commit per phase; nothing pushed or deployed without the owner's go-ahead.
+- Domain moves to `ardoise.benlafqih.com`.
+- Interface in English, dates in French (15/12/2026, "lun. 15 déc.", week starts Monday), natural-language date parsing ("demain 14h", "lundi prochain").
+
+## Accounts
+- Real accounts with row-level security; sign-up stays closed, the owner creates accounts.
+- Guests get tasks and notes only. Google sync, MCP, `.ics` feed and push belong to the owner's account.
+- Cap image storage per guest (Supabase free storage is shared).
+
+## Design system
+- Light by default, dark follows the system (true slate grey, not purple-navy).
+- Warm paper and ink neutrals. No gradients, no glass cards, no emoji, no icon-in-rounded-square.
+- Blur only on top bar, tab bar and sheet backdrops.
+- Fonts (self-hosted): Instrument Sans (UI), Newsreader (note body), a monospace (code). Times New Roman for the wordmark and large titles.
+- Four accents, one per section: Tasks terracotta, Notes ink blue, Calendar forest green, Reminders ochre (to confirm). Graphite stays as the neutral UI chrome. The same colours form the palette for area colours.
+- Soft glow allowed only in the section accent, on active and focus states, one glowing element at a time.
+- Motion: iOS-like interruptible springs, drag-to-dismiss bottom sheets, row-expands-into-detail transition, swipe right to complete, swipe left to schedule, smooth reordering. Respects "reduce motion". No animation library.
+- Logo: lowercase "ardoise" wordmark with one chalk underline; app icon is a chalk "a" on dark slate. Three SVG variants to choose from.
+- Layout: desktop three panes (sidebar / list / detail); phone one column with bottom bar (Today, Inbox, Calendar, Notes) and a "+" capture button.
+- Icons: one consistent line set, always paired with text labels where space allows.
+
+## Tasks
+- Fields: title, description, checklist (subtasks), links (clickable), images, area, project, tags, priority (4 levels), time estimate (15 min / 1 h / half day), date and time, recurrence, source (for later integrations).
+- Areas (coloured, one per task), optional projects, free tags.
+- Views: Inbox, Today, Upcoming, Calendar, Someday, Archive.
+- Sorting: date, priority, area, created, manual drag.
+- Capture: one smart input (`+` on phone, Ctrl+K on desktop). "appeler le dentiste demain 14h #santé !" fills title, date, time, area, priority live with fixable chips. Multi-line paste creates several tasks.
+- Date picker with quick buttons (today, tomorrow, next Monday).
+- Auto-categorize: local learned keyword rules from past tasks, shown as a suggestion chip.
+- Recurrence: daily, weekly (chosen weekdays), monthly, yearly, every N days; fixed schedule or "after completion". Each occurrence is completed and kept separately.
+- Overdue is shown as "reschedule?", not as a red pile.
+- Archive: every completed task, searchable by text, area and date, with restore. Never hard-deleted unless the owner empties it.
+- Focus timer: plain timer per task, logs time spent, no rewards.
+- Weekly review page: inbox, stale tasks, next week.
+- "Now" suggestion: what to do given date, priority, estimate and free time.
+
+## Notes
+- Markdown underneath, live-preview editor, Notion-style `/` menu (headings, toggles, callouts, tables, quotes), drag handles.
+- Nested folders, `[[wiki links]]` with autocomplete, backlinks, `#tags`, pinned notes, full-text search.
+- Daily notes and templates, quick switcher (Ctrl+O), command palette (Ctrl+P), keyboard shortcuts.
+- Embeds `![[note]]`, pasted images.
+- `- [ ]` checkboxes can be promoted to real tasks; an inbox for pasting a pile of reminders and splitting each line into a task.
+- Import and export of `.md` files as zip. Graph view late. No plugins, no canvas, no databases.
+
+## Integrations
+- Google Calendar, two-way, via OAuth on ahmed.benlafqih.pro@gmail.com. A Cloudflare Worker holds the tokens. Google drops refresh tokens after 7 days in "Testing" mode, so the OAuth app must be set to "In production" (unverified, personal use).
+- Read-only `.ics` feed for other calendar apps.
+- Reminders: Google Calendar notifications for timed tasks; web push (installed iPhone PWA, iOS 16.4+) via a Worker cron for the rest. Telegram bot is the fallback if push is flaky.
+- MCP server on a Cloudflare Worker, behind a login, revocable token, read and write: `get_today`, `list_tasks`, `add_task`, `search_notes`, and so on, so Claude can answer "what do I do now?" from the owner's data.
+- Generic API hook and `source` field for the owner's other apps; specific integrations later, once those apps are final.
+
+## Phases
+1. Rebrand, split code into modules, new schema, migrate existing tasks (size becomes estimate; XP columns dropped).
+2. Tasks: details, checklists, links, images, areas, projects, tags, French dates, sorting, archive, smart capture.
+3. Recurrence, calendar views, `.ics` feed.
+4. Notes.
+5. Google Calendar sync, web push.
+6. MCP server and the "now" logic.
+7. Graph view and polish.
+
+## Open items
+- Confirm the Reminders accent (ochre).
+- Cloudflare: Workers-per-account limit not confirmed; check the limits page before building several.
+- Supabase free plan has 2 active projects; Ardoise may need a slot the owner's other apps already use.
+- Research on productivity methods was mostly vendor content; the review and "plan my day" features are design judgement, not proven.

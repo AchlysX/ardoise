@@ -3,57 +3,78 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Quest Log</title>
-<meta name="theme-color" content="#0f1020">
+<title>Ardoise</title>
+<meta name="theme-color" content="#f5f1e8">
+<meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Quest Log">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Ardoise">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css">
+<link rel="preload" href="vendor/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<script>
+  /* Set the theme before first paint so there is no light/dark flash. */
+  (function () {
+    try {
+      var p = JSON.parse(localStorage.getItem('ardoise:theme') || '"auto"');
+      var dark = p === 'dark' || (p === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    } catch (e) { document.documentElement.dataset.theme = 'light'; }
+  })();
+</script>
 </head>
-<body>
+<body data-section="tasks">
 
-<div id="boot" class="boot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+<!-- Chalk edge for the wordmark underline -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="chalkRough" x="-5%" y="-50%" width="110%" height="200%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6"/>
+  </filter>
+</svg>
+
+<div id="boot" class="boot"><div id="bootMark"></div></div>
 
 <section id="login" class="login" hidden>
   <form id="loginForm" class="login-card" autocomplete="on">
-    <div class="logo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
-    <h1>Quest Log</h1>
-    <p class="muted">Log in once. This device stays logged in.</p>
-    <label>Email
+    <div id="loginMark" class="login-mark"></div>
+    <p class="muted">Tasks and notes, in one place.</p>
+    <label class="field"><span class="label">Email</span>
       <input id="email" type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="off" autocorrect="off" required>
     </label>
-    <label>Password
+    <label class="field"><span class="label">Password</span>
       <input id="password" type="password" name="password" autocomplete="current-password" required>
     </label>
-    <button class="btn primary big" id="loginBtn" type="submit">Enter</button>
+    <button class="btn primary big" id="loginBtn" type="submit">Log in</button>
     <p id="loginErr" class="err" role="alert"></p>
   </form>
 </section>
 
 <div id="app" class="app" hidden>
   <aside class="side">
-    <div class="brand"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Quest Log</div>
-    <nav id="sideNav" class="side-nav"></nav>
+    <div id="sideBrand" class="side-brand"></div>
+    <nav id="sideNav" class="side-nav" aria-label="Sections"></nav>
+    <div id="sideFoot" class="side-foot"></div>
   </aside>
   <main class="main">
-    <div id="hud" class="hud"></div>
+    <div class="topbar">
+      <div id="topTitle"></div>
+      <div class="top-r"><span id="topSync" class="sync-line"></span><button class="icon-b" data-act="settings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></div>
+    </div>
     <div id="view" class="view"></div>
   </main>
-  <nav id="tabbar" class="tabbar"></nav>
+  <nav id="tabbar" class="tabbar" aria-label="Sections"></nav>
+  <button id="fab" class="fab" data-act="new" aria-label="New task"></button>
 </div>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
-<div id="modal" class="modal-wrap" hidden></div>
-<canvas id="fx" class="fx"></canvas>
+<div id="sheetRoot" class="sheet-root"></div>
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
-<script src="logic.js"></script>
-<script src="icons.js"></script>
-<script src="app.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
