@@ -2,7 +2,7 @@
    private Supabase Storage bucket "task-images" under <user id>/<image id>. Uploads wait in a queue while offline.
    The task row only stores a small record: { id, path, w, h, bytes }. */
 import { sb, LOCAL_MODE } from './supa.js';
-import { state, getTask, patchTask, refresh } from './store.js';
+import { state, getTask, patchTask, patchRecord, refresh } from './store.js';
 import { uid, LS } from './util.js';
 import { idbGet, idbPut, idbDel, idbAll } from './idb.js';
 
@@ -59,10 +59,10 @@ export async function storageUse() {
 export const fmtBytes = (b) => (b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' Ko' : (b / 1048576).toFixed(1).replace('.', ',') + ' Mo');
 
 /* ---------------------------------------------------------------- add / remove */
-/** Returns the number of images added. Throws an Error with a readable message. */
-export async function addImages(taskId, files) {
+/** Adds images to a task (or a note with table = 'notes'). Returns the new image records. Throws a readable Error. */
+export async function addImages(taskId, files, table = 'tasks') {
   const list = Array.from(files || []).filter((f) => /^image\//.test(f.type));
-  if (!list.length) return 0;
+  if (!list.length) return [];
   const made = [];
   for (const f of list) made.push(await shrink(f));
   const bytes = made.reduce((n, m) => n + m.blob.size, 0);
@@ -81,10 +81,10 @@ export async function addImages(taskId, files) {
     urls.set(id, URL.createObjectURL(m.blob));
     recs.push(rec);
   }
-  const t = getTask(taskId);
-  if (t) patchTask(taskId, { images: (t.images || []).concat(recs) });
+  const t = state.db[table][taskId];
+  if (t) patchRecord(table, taskId, { images: (t.images || []).concat(recs) });
   pumpImages();
-  return recs.length;
+  return recs;
 }
 
 export async function removeImage(taskId, imgId) {
@@ -172,4 +172,13 @@ export function hydrateImages(root) {
       else el.closest('.thumb') && el.closest('.thumb').classList.add('missing');
     });
   });
+}
+
+/** The image file itself (from this device, or downloaded), for export. */
+export async function imageBlob(img) {
+  const rec = await idbGet('blobs', img.id).catch(() => null);
+  if (rec && rec.blob) return rec.blob;
+  if (LOCAL_MODE || !sb || !navigator.onLine) return null;
+  const { data, error } = await sb.storage.from(BUCKET).download(img.path);
+  return error ? null : data;
 }

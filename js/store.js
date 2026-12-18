@@ -4,7 +4,7 @@ import { LS, uid } from './util.js';
 import { today } from './dates.js';
 import { normalize, nextDue } from './recur.js';
 
-export const TABLES = ['areas', 'projects', 'tasks', 'sessions']; // parents first
+export const TABLES = ['areas', 'projects', 'folders', 'tasks', 'sessions', 'notes']; // parents first
 
 export const state = { user: null, db: null, timer: null };
 
@@ -30,7 +30,14 @@ export function ensureTask(t) {
   return t;
 }
 
-const emptyDb = () => ({ tasks: {}, sessions: {}, areas: {}, projects: {}, cursor: {} });
+const emptyDb = () => ({ tasks: {}, sessions: {}, areas: {}, projects: {}, folders: {}, notes: {}, cursor: {} });
+
+const NOTE_DEFAULTS = () => ({ title: '', body: '', folder_id: null, pinned: false, daily: null, template: false, images: [], deleted: false });
+export function ensureNote(n) {
+  const d = NOTE_DEFAULTS();
+  for (const k in d) if (n[k] === undefined || n[k] === null && d[k] !== null) n[k] = d[k];
+  return n;
+}
 
 const dataKey = () => 'ardoise:data:' + state.user.id;
 const timerKey = () => 'ardoise:timer:' + state.user.id;
@@ -46,6 +53,7 @@ export function load(user) {
   TABLES.forEach((t) => { state.db[t] = state.db[t] || {}; });
   state.db.cursor = state.db.cursor || {};
   Object.values(state.db.tasks).forEach(ensureTask);
+  Object.values(state.db.notes).forEach(ensureNote);
   state.timer = LS.get(timerKey(), null);
 }
 export function unload() { state.user = null; state.db = null; state.timer = null; }
@@ -60,6 +68,8 @@ export function touch(table, rec) {
   return rec;
 }
 export function commit() { save(); emit('change'); emit('commit'); }
+/** Save and sync without re-rendering the screen (the note editor owns its DOM while you type). */
+export function commitQuiet() { save(); emit('commit'); }
 export const refresh = () => emit('change');
 
 export const pending = () => TABLES.reduce((n, t) => n + Object.values(state.db[t]).filter((r) => r._dirty).length, 0);
@@ -153,6 +163,58 @@ export function addSession(minutes, taskId) {
   return rec;
 }
 export const allSessions = () => Object.values(state.db.sessions);
+
+/** Patch any record (used by images for tasks and notes). */
+export function patchRecord(table, id, patch) {
+  const r = state.db[table][id];
+  if (!r) return null;
+  touch(table, Object.assign(r, patch));
+  commit();
+  return r;
+}
+
+/* ---- notes and folders */
+export const getNote = (id) => (id && state.db.notes[id] && !state.db.notes[id].deleted ? state.db.notes[id] : null);
+export const liveNotes = () => Object.values(state.db.notes).filter((n) => !n.deleted);
+export const liveFolders = () => Object.values(state.db.folders).filter((f) => !f.deleted).sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()));
+export const getFolder = (id) => (id && state.db.folders[id] && !state.db.folders[id].deleted ? state.db.folders[id] : null);
+const fkey = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** Note by title, ignoring case and accents (how [[wiki links]] resolve). */
+export function noteByTitle(title) {
+  const k = fkey(title);
+  if (!k) return null;
+  return liveNotes().find((n) => fkey(n.title) === k) || null;
+}
+/** A title nobody uses yet: "Untitled", "Untitled 2", ... */
+export function freeTitle(base) {
+  let t = base, i = 2;
+  while (noteByTitle(t)) t = base + ' ' + i++;
+  return t;
+}
+export function addNote(f) {
+  const now = new Date().toISOString();
+  const n = ensureNote(Object.assign({ id: uid(), created_at: now, edited_at: now }, f));
+  if (!n.title.trim()) n.title = freeTitle('Untitled');
+  touch('notes', n);
+  commit();
+  return n;
+}
+export function patchNote(id, patch, opts) {
+  const n = state.db.notes[id];
+  if (!n) return null;
+  Object.assign(n, patch, { edited_at: new Date().toISOString() });
+  touch('notes', n);
+  if (opts && opts.quiet) commitQuiet(); else commit();
+  return n;
+}
+export function addFolder(f) {
+  const name = (f.name || '').trim();
+  if (!name) return null;
+  const r = Object.assign({ id: uid(), name, parent_id: null, deleted: false, created_at: new Date().toISOString() }, f, { name });
+  touch('folders', r); commit();
+  return r;
+}
+export function patchFolder(id, patch) { const r = state.db.folders[id]; if (!r) return null; touch('folders', Object.assign(r, patch)); commit(); return r; }
 
 /* ---- areas and projects */
 export const AREA_COLORS = ['terracotta', 'blue', 'green', 'ochre', 'graphite'];

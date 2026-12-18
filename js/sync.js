@@ -1,6 +1,6 @@
 /* Offline-first sync with Supabase. Last write wins. Each table is pushed (dirty rows) then pulled (rows changed since the cursor). */
 import { sb, LOCAL_MODE } from './supa.js';
-import { state, TABLES, save, on, refresh, ensureTask } from './store.js';
+import { state, TABLES, save, on, refresh, ensureTask, ensureNote } from './store.js';
 import { pumpImages } from './images.js';
 
 export const sync = { state: LOCAL_MODE ? 'local' : 'idle', at: null, err: '' };
@@ -27,6 +27,7 @@ function merge(table, row) {
   delete rec.user_id; delete rec.updated_at;
   rec._v = local ? local._v || 0 : 0;
   if (table === 'tasks') ensureTask(rec);
+  if (table === 'notes') ensureNote(rec);
   db[table][row.id] = rec;
 }
 

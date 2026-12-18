@@ -268,3 +268,49 @@ grant execute on function public.ics_feed_status() to authenticated;
 grant execute on function public.ics_feed_create(text) to authenticated;
 grant execute on function public.ics_feed_delete() to authenticated;
 grant execute on function public.ics_feed(text) to anon, authenticated;
+
+------------------------------------------------------------------------ notes (phase 4)
+create table if not exists public.folders (
+  id          uuid primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name        text not null,
+  parent_id   uuid,
+  deleted     boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.notes (
+  id          uuid primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title       text not null default '',
+  body        text not null default '',
+  folder_id   uuid,
+  pinned      boolean not null default false,
+  daily       date,
+  template    boolean not null default false,
+  images      jsonb not null default '[]'::jsonb,
+  edited_at   timestamptz,
+  deleted     boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create index if not exists folders_user_updated_idx on public.folders (user_id, updated_at);
+create index if not exists notes_user_updated_idx   on public.notes   (user_id, updated_at);
+
+drop trigger if exists folders_set_updated_at on public.folders;
+create trigger folders_set_updated_at before insert or update on public.folders
+  for each row execute function public.set_updated_at();
+drop trigger if exists notes_set_updated_at on public.notes;
+create trigger notes_set_updated_at before insert or update on public.notes
+  for each row execute function public.set_updated_at();
+
+alter table public.folders enable row level security;
+alter table public.notes   enable row level security;
+drop policy if exists "folders: own rows" on public.folders;
+create policy "folders: own rows" on public.folders
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "notes: own rows" on public.notes;
+create policy "notes: own rows" on public.notes
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());

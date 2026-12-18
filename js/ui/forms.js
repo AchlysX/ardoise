@@ -226,6 +226,7 @@ function content() {
   if (s.mode === 'area') return areaHtml();
   if (s.mode === 'project') return projectHtml();
   if (s.mode === 'schedule') return scheduleHtml();
+  if (s.mode === 'paste') return pasteHtml();
   const f = cur();
   if (!f) return '<p class="empty">This task no longer exists.</p>';
   if (s.mode === 'new') {
@@ -267,6 +268,28 @@ function liveHtml(f) {
     ((f.tags || []).length ? '<div class="field"><span class="label">Tags</span><p class="hint">' + f.tags.map((g) => '#' + esc(g)).join(' ') + '</p></div>' : '') +
     '<button type="button" class="toggle' + (f.someday ? ' on' : '') + '" data-act="s-someday">' + icon('someday') + '<span>Someday / maybe</span><i></i></button>' +
     '<div class="sheet-foot"><button class="btn primary big" data-act="s-add">Add task</button></div></div>';
+}
+
+/* Paste a pile of reminders: one task per line, each line read by the capture parser. */
+function pastePreview() {
+  const lines = splitLines(ui.sheet.text || '');
+  if (!lines.length) return '<p class="hint">One task per line. List markers (-, *, 1., [ ]) are removed. Dates, #areas, !priority and repeats are understood on each line.</p>';
+  return '<ul class="pl-prev">' + lines.slice(0, 200).map((l) => {
+    const { task, tokens } = fromLine(l, ui.sheet.base);
+    return '<li><span class="pl-t">' + esc(task.title) + '</span>' + tokens.map((t) => '<span class="det k-' + t.kind + '">' + esc(t.kind === 'date' ? fmtShort(t.due) : t.kind === 'time' ? t.time : t.label) + '</span>').join('') + '</li>';
+  }).join('') + '</ul>';
+}
+function pasteHtml() {
+  const n = splitLines(ui.sheet.text || '').length;
+  return '<div class="sheet-head"><h2>Paste a list</h2>' + closeB + '</div>' +
+    '<label class="field"><span class="label sr">Reminders</span><textarea id="plText" rows="7" placeholder="Paste or type reminders, one per line">' + esc(ui.sheet.text || '') + '</textarea></label>' +
+    '<div id="plPrev">' + pastePreview() + '</div>' +
+    '<div class="sheet-foot"><button class="btn primary big" data-act="s-pl-add" id="plAdd"' + (n ? '' : ' disabled') + '>' + (n ? 'Add ' + n + ' task' + (n > 1 ? 's' : '') : 'Add tasks') + '</button></div>';
+}
+export function openPasteList() {
+  ui.sheet = { mode: 'paste', text: '', base: newDefaults() };
+  openSheet(content(), done);
+  setTimeout(() => { const t = $('#plText'); if (t) t.focus(); }, 60);
 }
 
 function scheduleHtml() {
@@ -337,7 +360,7 @@ function settingsHtml() {
 function moreHtml() {
   const areas = liveAreas();
   return '<div class="sheet-head"><h2>More</h2>' + closeB + '</div><div class="menu">' +
-    NAV.filter((n) => ['someday', 'archive', 'timer'].includes(n.id)).map((n) => '<button class="menu-i" data-act="s-nav" data-v="' + n.id + '">' + icon(n.icon) + '<span>' + n.label + '</span>' + icon('chevron-right') + '</button>').join('') +
+    NAV.filter((n) => ['upcoming', 'someday', 'archive', 'timer'].includes(n.id)).map((n) => '<button class="menu-i" data-act="s-nav" data-v="' + n.id + '">' + icon(n.icon) + '<span>' + n.label + '</span>' + icon('chevron-right') + '</button>').join('') +
     '</div><div class="menu-h">Areas</div><div class="menu">' +
     areas.map((a) => '<button class="menu-i" data-act="s-nav" data-v="area:' + esc(a.id) + '"><i class="sw c-' + esc(a.color) + '"></i><span>' + esc(a.name) + '</span>' + icon('chevron-right') + '</button>' +
       liveProjects(a.id).filter((p) => !p.completed_at).map((p) => '<button class="menu-i sub" data-act="s-nav" data-v="project:' + esc(p.id) + '">' + icon('project') + '<span>' + esc(p.name) + '</span>' + icon('chevron-right') + '</button>').join('')).join('') +
@@ -534,6 +557,7 @@ export function bindSheetEvents() {
         break;
       }
       case 's-feed': feedAction(v); break;
+      case 's-pl-add': { const lines = splitLines(s.text || ''); if (lines.length) { closeSheet(); addLines(lines, s.base); } break; }
       case 's-est': set({ estimate_min: v === '' ? null : Number(v) }); break;
       case 's-someday': set({ someday: !cur().someday }); break;
       case 's-area': set({ area_id: v || null }); break;
@@ -640,6 +664,12 @@ export function bindSheetEvents() {
       if (s.mode === 'new') { s.raw = el.value; reparse(); part('sLive', liveHtml(s.draft)); }
       else if (el.value.trim()) saveText(s.id, { title: el.value });
     } else if (id === 'sDesc') saveText(s.id, { description: el.value });
+    else if (id === 'plText') {
+      s.text = el.value;
+      const prev = $('#plPrev'); if (prev) prev.innerHTML = pastePreview();
+      const n = splitLines(s.text).length, b = $('#plAdd');
+      if (b) { b.disabled = !n; b.textContent = n ? 'Add ' + n + ' task' + (n > 1 ? 's' : '') : 'Add tasks'; }
+    }
     else if (el.dataset.cl) {
       const list = (cur().checklist || []).map((c) => (c.id === el.dataset.cl ? Object.assign({}, c, { text: el.value }) : c));
       saveText(s.id, { checklist: list });

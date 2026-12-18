@@ -7,7 +7,7 @@ Tasks and notes in one place (PWA). Formerly "Quest Log". See `PLAN.md` for the 
 - Real accounts (Supabase), each with fully separate data (row-level security)
 - English interface, French dates (lun. 15 déc., 15/12/2026), weeks start on Monday
 
-## What exists so far (phases 1 to 3)
+## What exists so far (phases 1 to 4)
 Inbox, Today, Upcoming, Someday, Archive (search + area filter), a time-logging Timer, light/dark theme, undo instead of confirmations.
 Areas (coloured) and projects with their own views, free tags, checklists, clickable links in notes, images (shrunk on the device, uploaded when online).
 Smart capture (`+` or Ctrl/Cmd+K): `demain 14h`, `lundi prochain`, `le 15`, `25 déc.`, `dans 3 jours`, `#area` or `#tag`, `!` / `!!` / `!!!` priority, `~1h` estimate. Paste several lines to add several tasks. Learned area suggestions. Month date picker.
@@ -15,7 +15,9 @@ Lists: sort by date, priority, area, newest or your own order (drag a row; long-
 Repeats: daily, weekly on chosen days, monthly, yearly, every N; on a fixed schedule or after completion. Each completion stays in the archive and creates the next one (Undo removes it). Type `tous les lundis`, `chaque mois`, `tous les 3 jours` while capturing.
 Calendar: month and week views, coming repeats shown pale, drag a task onto another day.
 Calendar feed (owner only): Settings → Calendar feed gives a private `.ics` link for Google/Apple/Outlook (served by `functions/ics/[token].js` on Cloudflare Pages).
-Coming next: notes, Google Calendar sync, MCP access. Order is in `PLAN.md`.
+Notes: Markdown with a live preview (type `/` for blocks, `[[` to link a note), folders, backlinks, `#tags`, pinned notes, Today's note, templates. Ctrl+O jumps to a note, Ctrl+P lists every command, Alt+N starts a note. A `- [ ]` line becomes a real task with its "Task" button. Import and export plain `.md` files (or a `.zip` with images).
+Inbox → Paste a list: one task per line, each line read like quick capture.
+Coming next: Google Calendar sync, MCP access. Order is in `PLAN.md`.
 
 ## Code layout
 No build step. Native ES modules.
@@ -24,7 +26,7 @@ No build step. Native ES modules.
 index.html          shell
 css/app.css         design system (tokens at the top)
 js/main.js          entry: shell, events, login, boot
-js/store.js         local data + selectors (tasks, sessions, areas, projects)
+js/store.js         local data + selectors (tasks, sessions, areas, projects, notes, folders)
 js/parse.js         smart capture parser (French dates, #area/#tag, !priority, ~estimate)
 js/learn.js         on-device area suggestions
 js/recur.js         repeat rules (next date, description, RRULE)
@@ -36,6 +38,8 @@ js/dates.js         French date formatting
 js/icons.js         line icons + wordmark
 js/theme.js         light/dark
 js/timer.js         time log
+js/notes/           notes: markdown (md.js), block editor, notes screen, zip import/export
+js/ui/palette.js    quick switcher + command palette
 js/ui/              views, calendar, sheets (editor, settings), date picker, swipe/drag gestures, toasts, UI state
 vendor/fonts/       Instrument Sans, Newsreader, JetBrains Mono (self-hosted, OFL)
 supabase-setup.sql  database schema (idempotent)

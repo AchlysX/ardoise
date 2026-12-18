@@ -8,6 +8,7 @@ import {
 } from '../store.js';
 import { linkify } from '../util.js';
 import { viewCalendar } from './calendar.js';
+import { viewNotes } from '../notes/view.js';
 import { describe } from '../recur.js';
 import { ui } from './state.js';
 
@@ -69,7 +70,7 @@ const sorted = (tasks) => tasks.slice().sort(SORTS[ui.sort] || SORTS.date);
 /* ---------------------------------------------------------------- views */
 export function viewInbox() {
   const tasks = sorted(inboxTasks());
-  return head('Inbox', 'Undated and unsorted. Empty it into Today, Upcoming or Someday.', sortTool()) +
+  return head('Inbox', 'Undated and unsorted. Empty it into Today, Upcoming or Someday.', '<button class="btn small-b" data-act="paste-list">' + icon('list') + ' Paste a list</button>' + sortTool()) +
     addBox('Add to inbox…') +
     (tasks.length ? list(tasks, 'inbox') : empty('Inbox is empty. Capture anything here, sort it later.'));
 }
@@ -193,6 +194,7 @@ export function viewTag(tag) {
 export const VIEWS = {
   inbox: viewInbox, today: viewToday, upcoming: viewUpcoming, someday: viewSomeday, archive: viewArchive, timer: viewTimer,
   calendar: () => viewCalendar(),
+  notes: () => viewNotes('notes'),
 };
 
 /** Render any view id, including "area:<id>", "project:<id>" and "tag:<name>". */
@@ -203,7 +205,8 @@ export function renderView(v) {
     if (kind === 'area') return viewArea(arg);
     if (kind === 'project') return viewProject(arg);
     if (kind === 'tag') return viewTag(arg);
+    if (kind === 'note') return viewNotes(v);
   }
   return (VIEWS[v] || VIEWS.today)();
 }
-export const viewExists = (v) => !!VIEWS[v] || /^(area|project|tag):./.test(v);
+export const viewExists = (v) => !!VIEWS[v] || /^(area|project|tag|note):./.test(v);
