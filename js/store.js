@@ -17,7 +17,7 @@ const emit = (ev) => subs[ev].forEach((f) => f());
 const TASK_DEFAULTS = () => ({
   description: '', checklist: [], tags: [], priority: 0, estimate_min: null, due: null, due_time: null,
   area_id: null, project_id: null, recurrence: null, source: null, someday: false, sort_order: 0,
-  completed_at: null, deleted: false, images: [],
+  completed_at: null, deleted: false, images: [], remind_min: null,
 });
 const LEGACY_SIZE_MIN = { S: 15, M: 60, L: 240 };
 
@@ -120,7 +120,7 @@ export function completeTask(id) {
       next = ensureTask({
         id: uid(), created_at: now, title: t.title, description: t.description, tags: (t.tags || []).slice(),
         checklist: (t.checklist || []).map((c) => Object.assign({}, c, { done: false })), images: (t.images || []).slice(),
-        priority: t.priority, estimate_min: t.estimate_min, due, due_time: t.due_time, area_id: t.area_id, project_id: t.project_id,
+        priority: t.priority, estimate_min: t.estimate_min, remind_min: t.remind_min, due, due_time: t.due_time, area_id: t.area_id, project_id: t.project_id,
         source: t.source, sort_order: t.sort_order, someday: false, recurrence: Object.assign({}, r, { series }),
       });
       touch('tasks', next);

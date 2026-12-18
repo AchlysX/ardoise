@@ -342,7 +342,28 @@ async function boot() {
   sb.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT' && state.user) { unload(); showLogin('Session expired. Log in again.'); }
   });
+  linkParams();
 }
+
+/* Links into the app: ?task=<id> from a reminder, ?gcal=ok|error|cancelled back from Google. */
+function openTaskSoon(id, tries) {
+  if (!state.user) return;
+  if (getTask(id)) { openEdit(id); return; }
+  if ((tries || 0) < 8) setTimeout(() => openTaskSoon(id, (tries || 0) + 1), 700); // not synced to this device yet
+}
+function linkParams() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('task') && !q.has('gcal')) return;
+  const task = q.get('task'), g = q.get('gcal');
+  history.replaceState(null, '', location.pathname);
+  if (task) openTaskSoon(task);
+  if (g) {
+    toast(g === 'ok' ? 'Google Calendar connected. Your dated tasks are on their way to the “Ardoise” calendar.' : g === 'cancelled' ? 'Google Calendar was not connected.' : 'Google Calendar could not be connected. Try again from Settings.');
+    if (g === 'ok') LS.set('ardoise:gcal', true);
+    setTimeout(openSettings, 300);
+  }
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'open-task') openTaskSoon(e.data.id); });
 
 /* ---------------------------------------------------------------- lifecycle */
 let lastDay = today();

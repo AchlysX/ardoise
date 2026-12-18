@@ -314,3 +314,239 @@ create policy "folders: own rows" on public.folders
 drop policy if exists "notes: own rows" on public.notes;
 create policy "notes: own rows" on public.notes
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+------------------------------------------------------------------------ reminders, web push, Google Calendar (phase 5)
+-- Minutes before a timed task to remind: null = the default (10), -1 = no reminder.
+alter table public.tasks add column if not exists remind_min integer;
+
+-- One row per device that allowed notifications. The app writes its own rows.
+create table if not exists public.push_subs (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  endpoint    text not null unique,
+  p256dh      text not null,
+  auth        text not null,
+  tz          text not null default 'Europe/Paris',
+  ua          text,
+  created_at  timestamptz not null default now()
+);
+alter table public.push_subs enable row level security;
+drop policy if exists "push_subs: own rows" on public.push_subs;
+create policy "push_subs: own rows" on public.push_subs
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Below: tables only the Worker reaches, through the security-definer functions that check its key.
+-- No policies, so the app (anon/authenticated) cannot read or write them directly.
+create table if not exists public.ardoise_worker (
+  id        int primary key default 1 check (id = 1),
+  key_hash  bytea not null
+);
+alter table public.ardoise_worker enable row level security;
+
+create table if not exists public.push_sent (
+  task_id  uuid not null,
+  fire_at  timestamptz not null,
+  sent_at  timestamptz not null default now(),
+  primary key (task_id, fire_at)
+);
+alter table public.push_sent enable row level security;
+
+create table if not exists public.gcal_links (
+  task_id          uuid primary key,
+  user_id          uuid not null references auth.users(id) on delete cascade,
+  event_id         text not null,
+  etag             text,
+  task_updated_at  timestamptz not null
+);
+alter table public.gcal_links enable row level security;
+
+create table if not exists public.ardoise_locks (
+  name   text primary key,
+  until  timestamptz not null
+);
+alter table public.ardoise_locks enable row level security;
+
+create or replace function public.w_check(p_key text)
+returns void language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_key is null or not exists (select 1 from public.ardoise_worker w where w.key_hash = extensions.digest(p_key, 'sha256')) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+end $$;
+
+-- A lock that expires by itself: true if taken.
+create or replace function public.w_lock(p_key text, p_name text, p_secs int)
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
+declare ok boolean;
+begin
+  perform public.w_check(p_key);
+  insert into public.ardoise_locks as l (name, until) values (p_name, now() + make_interval(secs => p_secs))
+    on conflict (name) do update set until = excluded.until where l.until < now()
+    returning true into ok;
+  return coalesce(ok, false);
+end $$;
+
+create or replace function public.w_unlock(p_key text, p_name text)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  delete from public.ardoise_locks where name = p_name;
+end $$;
+
+-- Reminders due now (fired within the last 15 minutes and not sent yet), with the devices to send them to.
+create or replace function public.w_reminders(p_key text)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare out jsonb;
+begin
+  perform public.w_check(p_key);
+  with tzs as (
+    select distinct on (user_id) user_id, tz from public.push_subs order by user_id, created_at desc
+  ), due as (
+    select t.id, t.user_id, t.title, t.due, t.due_time, coalesce(t.remind_min, 10) as m,
+           ((t.due + t.due_time) at time zone z.tz) - make_interval(mins => coalesce(t.remind_min, 10)) as fire_at
+    from public.tasks t join tzs z on z.user_id = t.user_id
+    where t.due between current_date - 1 and current_date + 2 and t.due_time is not null
+      and t.completed_at is null and not t.deleted and not t.someday
+      and coalesce(t.remind_min, 10) >= 0
+  ), fresh as (
+    insert into public.push_sent (task_id, fire_at)
+    select d.id, d.fire_at from due d
+    where d.fire_at <= now() and d.fire_at > now() - interval '15 minutes'
+    on conflict do nothing
+    returning task_id, fire_at
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'task', d.id, 'title', d.title, 'time', to_char(d.due_time, 'HH24:MI'), 'min', d.m,
+           'subs', (select jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth))
+                    from public.push_subs s where s.user_id = d.user_id))), '[]'::jsonb)
+    into out
+  from fresh f join due d on d.id = f.task_id and d.fire_at = f.fire_at;
+  delete from public.push_sent where sent_at < now() - interval '3 days';
+  return out;
+end $$;
+
+create or replace function public.w_push_subs(p_key text, p_user uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  return coalesce((select jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth))
+                   from public.push_subs s where s.user_id = p_user), '[]'::jsonb);
+end $$;
+
+create or replace function public.w_push_gone(p_key text, p_endpoint text)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  delete from public.push_subs where endpoint = p_endpoint;
+end $$;
+
+create or replace function public.w_is_owner(p_key text, p_user uuid)
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  return exists (select 1 from public.ardoise_owners o where o.user_id = p_user);
+end $$;
+
+-- Tasks to send to Google: changed since they were last sent, or dated and never sent.
+create or replace function public.w_gcal_changed(p_key text, p_user uuid, p_limit int default 15)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  return coalesce((select jsonb_agg(x) from (
+    select jsonb_build_object('id', t.id, 'title', t.title, 'description', t.description, 'due', t.due,
+             'due_time', to_char(t.due_time, 'HH24:MI'), 'estimate_min', t.estimate_min, 'remind_min', t.remind_min,
+             'done', t.completed_at is not null, 'deleted', t.deleted, 'someday', t.someday,
+             'updated_at', t.updated_at, 'event_id', l.event_id, 'etag', l.etag) as x
+    from public.tasks t left join public.gcal_links l on l.task_id = t.id
+    where t.user_id = p_user and (
+      (l.task_id is not null and t.updated_at > l.task_updated_at)
+      or (l.task_id is null and t.due is not null and t.due >= current_date - 7
+          and t.completed_at is null and not t.deleted and not t.someday))
+    order by t.updated_at
+    limit p_limit) q), '[]'::jsonb);
+end $$;
+
+create or replace function public.w_gcal_link(p_key text, p_user uuid, p_task uuid, p_event text, p_etag text, p_task_updated timestamptz)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  if p_event is null then
+    delete from public.gcal_links where task_id = p_task and user_id = p_user;
+  else
+    insert into public.gcal_links (task_id, user_id, event_id, etag, task_updated_at)
+    values (p_task, p_user, p_event, p_etag, p_task_updated)
+    on conflict (task_id) do update set event_id = excluded.event_id, etag = excluded.etag, task_updated_at = excluded.task_updated_at
+    where public.gcal_links.user_id = p_user;
+  end if;
+end $$;
+
+-- Links for a batch of Google event ids: { event_id: { task, etag } }.
+create or replace function public.w_gcal_by_events(p_key text, p_user uuid, p_events text[])
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  return coalesce((select jsonb_object_agg(l.event_id, jsonb_build_object('task', l.task_id, 'etag', l.etag))
+                   from public.gcal_links l where l.user_id = p_user and l.event_id = any(p_events)), '{}'::jsonb);
+end $$;
+
+-- A change made in Google. p_task null = a new event: create the task. p_fields holds only what changed
+-- (title, due, due_time, estimate_min). Skipped if the task was edited in Ardoise more recently.
+create or replace function public.w_gcal_apply(p_key text, p_user uuid, p_task uuid, p_event text, p_etag text,
+                                               p_event_updated timestamptz, p_fields jsonb)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare t public.tasks; l public.gcal_links; id uuid := p_task;
+begin
+  perform public.w_check(p_key);
+  if id is null then
+    insert into public.tasks (id, user_id, title, due, due_time, estimate_min, source, sort_order)
+    values (gen_random_uuid(), p_user, coalesce(nullif(p_fields->>'title', ''), 'Untitled'), (p_fields->>'due')::date,
+            (p_fields->>'due_time')::time, (p_fields->>'estimate_min')::int, 'gcal',
+            coalesce((select min(sort_order) from public.tasks where user_id = p_user), 0) - 1)
+    returning * into t;
+  else
+    select * into t from public.tasks where tasks.id = p_task and user_id = p_user;
+    if not found then return null; end if;
+    select * into l from public.gcal_links where task_id = p_task;
+    if l.task_id is not null and t.updated_at > l.task_updated_at and t.updated_at > p_event_updated then
+      return jsonb_build_object('task', t.id, 'skipped', true);
+    end if;
+    update public.tasks set
+      title = case when p_fields ? 'title' then coalesce(nullif(p_fields->>'title', ''), title) else title end,
+      due = case when p_fields ? 'due' then (p_fields->>'due')::date else due end,
+      due_time = case when p_fields ? 'due_time' then (p_fields->>'due_time')::time else due_time end,
+      estimate_min = case when p_fields ? 'estimate_min' then (p_fields->>'estimate_min')::int else estimate_min end,
+      someday = case when p_fields ? 'due' and p_fields->>'due' is not null then false else someday end
+    where tasks.id = p_task
+    returning * into t;
+  end if;
+  if p_event is null then
+    delete from public.gcal_links where task_id = t.id;
+  else
+    insert into public.gcal_links (task_id, user_id, event_id, etag, task_updated_at)
+    values (t.id, p_user, p_event, p_etag, t.updated_at)
+    on conflict (task_id) do update set event_id = excluded.event_id, etag = excluded.etag, task_updated_at = excluded.task_updated_at;
+  end if;
+  return jsonb_build_object('task', t.id, 'updated_at', t.updated_at);
+end $$;
+
+create or replace function public.w_gcal_reset(p_key text, p_user uuid)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform public.w_check(p_key);
+  delete from public.gcal_links where user_id = p_user;
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['w_check(text)', 'w_lock(text,text,int)', 'w_unlock(text,text)', 'w_reminders(text)',
+    'w_push_subs(text,uuid)', 'w_push_gone(text,text)', 'w_is_owner(text,uuid)', 'w_gcal_changed(text,uuid,int)',
+    'w_gcal_link(text,uuid,uuid,text,text,timestamptz)', 'w_gcal_by_events(text,uuid,text[])',
+    'w_gcal_apply(text,uuid,uuid,text,text,timestamptz,jsonb)', 'w_gcal_reset(text,uuid)'] loop
+    execute format('revoke all on function public.%s from public', f);
+    execute format('grant execute on function public.%s to anon, authenticated', f);
+  end loop;
+end $$;
+-- The Worker's key: generated at deploy time; only its SHA-256 is stored here:
+--   insert into public.ardoise_worker (id, key_hash) values (1, extensions.digest('<key>', 'sha256'))
+--   on conflict (id) do update set key_hash = excluded.key_hash;

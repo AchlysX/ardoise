@@ -1,0 +1,14 @@
+{
+  "name": "ardoise-sync",
+  "private": true,
+  "type": "module",
+  "description": "Ardoise background Worker: Google Calendar sync and web push reminders",
+  "scripts": {
+    "deploy": "cf deploy",
+    "dev": "cf dev"
+  },
+  "devDependencies": {
+    "cf": "^1.0.0-rc.7",
+    "wrangler": "^4.176.0"
+  }
+}

@@ -23,6 +23,7 @@ import { seriesHistory } from '../store.js';
 import { sb } from '../supa.js';
 import { parseKey } from '../dates.js';
 import { startDrag } from './gestures.js';
+import { remoteOn, gcalStatus, gcalConnect, gcalDisconnect, gcalSync, pushSupported, pushState, enablePush, disablePush, pushTest } from '../remote.js';
 
 const ESTIMATES = [[null, '—'], [15, '15 min'], [60, '1 h'], [240, 'Half day']];
 const COLOR_NAMES = { terracotta: 'Terracotta', blue: 'Ink blue', green: 'Forest green', ochre: 'Ochre', graphite: 'Graphite' };
@@ -108,6 +109,14 @@ function dateField(f) {
     '<span>' + (f.due && !preset ? esc(fmtNumeric(f.due)) : 'Pick') + '</span></button>' +
     (f.due ? c('none', 'Clear', false) : '') +
     '</div>' + (cal ? datePicker(cal, f.due) : '') + (f.due ? '<p class="hint">' + esc(fmtLong(f.due)) + '</p>' : '') + '</div>';
+}
+
+/* Reminder before a timed task: null = default (10 min), -1 = none. Sent by push and shown by Google Calendar. */
+const REMINDERS = [[-1, 'None'], [0, 'At time'], [10, '10 min'], [30, '30 min'], [60, '1 h']];
+function remindField(f) {
+  if (!f.due_time || !f.due) return '';
+  return seg('Remind me', 's-remind', REMINDERS, f.remind_min == null ? 10 : f.remind_min) +
+    (f.remind_min !== -1 && !LOCAL_MODE ? '<p class="hint remind-hint">Before the time, on devices where notifications are on (Settings).</p>' : '');
 }
 
 function seg(label, act, items, value) {
@@ -239,6 +248,7 @@ function content() {
     '<label class="field"><span class="label sr">Title</span><input id="sTitle" class="title-in" placeholder="What needs doing?" value="' + esc(f.title) + '" maxlength="300" autocomplete="off" enterkeyhint="done"></label>' +
     notesField(f) + checklistField(f) + dateField(f) +
     '<div class="field"><span class="label">Time</span><input type="time" data-in="time" value="' + esc(f.due_time || '') + '" aria-label="Time of day"></div>' +
+    '<div id="sRemind">' + remindField(f) + '</div>' +
     repeatField(f) +
     seg('Priority', 's-prio', PRIORITY.map((l, i) => [i, l]), f.priority || 0) +
     seg('Estimate', 's-est', ESTIMATES, f.estimate_min == null ? '' : f.estimate_min) +
@@ -351,7 +361,7 @@ function settingsHtml() {
     (LOCAL_MODE ? 'Kept on this device only.' : use ? fmtBytes(use.used) + (use.max != null ? ' of ' + fmtBytes(use.max) + ' used' : ' used, no limit') : 'Usage unknown while offline.') +
     (imgSync.waiting ? ' · ' + imgSync.waiting + ' waiting to upload' : '') + '</p>' +
     (imgSync.err ? '<p class="err small">' + esc(imgSync.err) + '</p>' : '') + '</div>' +
-    feedHtml() +
+    pushHtml() + gcalHtml() + feedHtml() +
     seg('Appearance', 's-theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], ui.theme) +
     '<div class="sheet-foot split">' + (LOCAL_MODE ? '' : '<button class="btn" data-act="s-sync">' + icon('refresh') + ' Sync now</button><button class="btn danger" data-act="s-logout">' + icon('logout') + ' Log out</button>') + '</div>'
   );
@@ -368,6 +378,73 @@ function moreHtml() {
     '<button class="menu-i muted-i" data-act="s-new-area">' + icon('plus') + '<span>New area</span></button>' +
     '<button class="menu-i muted-i" data-act="s-new-project">' + icon('plus') + '<span>New project</span></button></div>' +
     '<div class="menu"><button class="menu-i" data-act="s-settings">' + icon('settings') + '<span>Settings</span>' + icon('chevron-right') + '</button></div>';
+}
+
+/* ---------------------------------------------------------------- notifications (web push) */
+function pushHtml() {
+  if (!remoteOn()) return '';
+  const p = ui.sheet.push;
+  const head = '<div class="field"><span class="label">Notifications</span>';
+  if (!p) return head + '<p class="hint">Checking…</p></div>';
+  if (!p.supported) return head + '<p class="hint">' + (p.needsInstall ? 'On iPhone, add Ardoise to the Home Screen first (Share → Add to Home Screen), then open it from there to turn on notifications.' : 'This browser cannot receive notifications.') + '</p></div>';
+  if (p.permission === 'denied') return head + '<p class="hint">Notifications are blocked for Ardoise on this device. Allow them in the browser or iPhone settings, then come back.</p></div>';
+  return head + (p.on
+    ? '<p class="hint">On for this device. Timed tasks remind you 10 minutes before unless you change it on the task.</p><div class="row"><button class="btn" data-act="s-push" data-v="test">Send a test</button><button class="btn danger" data-act="s-push" data-v="off">Turn off here</button></div>'
+    : '<p class="hint">Get a reminder on this device before timed tasks.</p><div class="row"><button class="btn" data-act="s-push" data-v="on">Turn on</button></div>') +
+    (p.msg ? '<p class="hint">' + esc(p.msg) + '</p>' : '') + '</div>';
+}
+async function loadPush() { try { return await pushState(); } catch (e) { return { supported: false }; } }
+async function pushAction(v) {
+  const s = ui.sheet;
+  try {
+    if (v === 'on') { await enablePush(); toast('Notifications on for this device'); }
+    if (v === 'off') { await disablePush(); toast('Notifications off for this device'); }
+    if (v === 'test') {
+      const r = await pushTest();
+      s.push.msg = r.sent ? 'Test sent to ' + r.sent + ' device' + (r.sent > 1 ? 's' : '') + '. It can take a few seconds.' : r.failed && r.failed.length ? 'The push service refused: ' + r.failed[0] : 'No device to send to.';
+      render();
+      return;
+    }
+  } catch (e) { toast((e && e.message) || 'Could not change notifications'); }
+  if (ui.sheet !== s) return;
+  s.push = await loadPush();
+  render();
+}
+
+/* ---------------------------------------------------------------- Google Calendar, owner account only */
+function gcalHtml() {
+  if (!remoteOn()) return '';
+  const g = ui.sheet.gcal;
+  if (g && g.denied) return '';
+  const head = '<div class="field"><span class="label">Google Calendar</span>';
+  if (!g) return head + '<p class="hint">Checking…</p></div>';
+  if (g.error && !g.connected) return head + '<p class="err small">' + esc(g.error) + '</p>' + (g.retry ? '<div class="row"><button class="btn" data-act="s-gcal" data-v="connect">Connect again</button></div>' : '') + '</div>';
+  if (!g.connected) return head + '<p class="hint">Two-way sync with an “Ardoise” calendar in your Google account: dated tasks appear there, and events you add or move there come back as tasks.</p><div class="row"><button class="btn" data-act="s-gcal" data-v="connect">Connect Google Calendar</button></div></div>';
+  return head + '<p class="hint">Connected' + (g.email ? ' as ' + esc(g.email) : '') + '. Syncing with the “Ardoise” calendar' +
+    (g.last ? ', last change ' + esc(new Date(g.last).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : '') + '.</p>' +
+    (g.error ? '<p class="err small">' + esc(g.error) + '</p>' : '') +
+    '<div class="row"><button class="btn" data-act="s-gcal" data-v="sync">' + icon('refresh') + ' Sync now</button><button class="btn danger" data-act="s-gcal" data-v="off">Disconnect</button></div></div>';
+}
+async function loadGcal() {
+  if (!navigator.onLine) return { error: 'Offline.' };
+  try { return await gcalStatus(); }
+  catch (e) { return e.status === 403 ? { denied: true } : { error: e.message }; }
+}
+async function gcalAction(v) {
+  const s = ui.sheet;
+  try {
+    if (v === 'connect') { await runSync(); await gcalConnect(); return; }
+    if (v === 'off') { await gcalDisconnect(); toast('Google Calendar disconnected. The Ardoise calendar stays in Google; delete it there if you want.'); }
+    if (v === 'sync') {
+      await runSync();
+      const r = await gcalSync();
+      toast(r.busy ? 'A sync is already running' : r.error ? 'Sync error: ' + r.error : 'Synced: ' + (r.pushed + r.removed) + ' sent, ' + r.pulled + ' received');
+      runSync();
+    }
+  } catch (e) { toast((e && e.message) || 'Google Calendar error'); }
+  if (ui.sheet !== s) return;
+  s.gcal = await loadGcal();
+  render();
 }
 
 /* ---------------------------------------------------------------- calendar feed (.ics), owner account only */
@@ -449,6 +526,10 @@ export function openSettings() {
   const s = ui.sheet;
   storageUse().then((u) => { if (ui.sheet === s) { s.use = u; render(); } });
   if (!LOCAL_MODE) loadFeed().then((f) => { if (ui.sheet === s) { s.feed = f; render(); } });
+  if (remoteOn()) {
+    loadPush().then((p) => { if (ui.sheet === s) { s.push = p; render(); } });
+    loadGcal().then((g) => { if (ui.sheet === s) { s.gcal = g; render(); } });
+  }
 }
 export function openMore() { ui.sheet = { mode: 'more' }; openSheet(content(), done); }
 export const refreshSheet = () => { if (ui.sheet && ui.sheet.mode === 'settings') render(); };
@@ -559,6 +640,9 @@ export function bindSheetEvents() {
       case 's-feed': feedAction(v); break;
       case 's-pl-add': { const lines = splitLines(s.text || ''); if (lines.length) { closeSheet(); addLines(lines, s.base); } break; }
       case 's-est': set({ estimate_min: v === '' ? null : Number(v) }); break;
+      case 's-remind': set({ remind_min: Number(v) === 10 ? null : Number(v) }); break;
+      case 's-push': pushAction(v); break;
+      case 's-gcal': gcalAction(v); break;
       case 's-someday': set({ someday: !cur().someday }); break;
       case 's-area': set({ area_id: v || null }); break;
       case 's-ignore': s.ignore.add(v); if (v === 'area') s.ignore.add('tag'); reparse(); part('sLive', liveHtml(s.draft)); break;
@@ -684,7 +768,11 @@ export function bindSheetEvents() {
     const s = ui.sheet;
     if (!s) return;
     const k = e.target.dataset.in;
-    if (k === 'time') set({ due_time: e.target.value || null }, { quiet: true });
+    if (k === 'time') {
+      const had = !!(cur() && cur().due_time);
+      set({ due_time: e.target.value || null }, { quiet: true });
+      if (had !== !!e.target.value && s.mode === 'edit') part('sRemind', '<div id="sRemind">' + remindField(cur()) + '</div>');
+    }
     if (k === 'rep-n') setRepeat({ interval: Math.max(1, parseInt(e.target.value, 10) || 1) });
     if (k === 'project') {
       const p = getProject(e.target.value);

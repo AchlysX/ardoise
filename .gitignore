@@ -1,0 +1,6 @@
+node_modules/
+worker/.secrets*
+worker/.dev.vars*
+worker/.env*
+worker/.cloudflare/
+worker/.wrangler/

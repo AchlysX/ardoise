@@ -1,6 +1,7 @@
 /* Offline-first sync with Supabase. Last write wins. Each table is pushed (dirty rows) then pulled (rows changed since the cursor). */
 import { sb, LOCAL_MODE } from './supa.js';
 import { state, TABLES, save, on, refresh, ensureTask, ensureNote } from './store.js';
+import { pingGcal } from './remote.js';
 import { pumpImages } from './images.js';
 
 export const sync = { state: LOCAL_MODE ? 'local' : 'idle', at: null, err: '' };
@@ -55,6 +56,7 @@ export async function runSync(manual) {
         const { error } = await sb.from(table).upsert(rows, { onConflict: 'id' });
         if (error) throw error;
         sent.forEach(([id, v]) => { const r = store[id]; if (r && r._v === v) delete r._dirty; });
+        if (table === 'tasks') pingGcal();
       }
       // 2) pull remote changes (10 s overlap guards against clock skew; merging is idempotent)
       const cur = db.cursor[table];
