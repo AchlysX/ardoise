@@ -5,6 +5,7 @@ export const NAV = [
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'today', label: 'Today', icon: 'today' },
   { id: 'upcoming', label: 'Upcoming', icon: 'upcoming' },
+  { id: 'calendar', label: 'Calendar', icon: 'month' },
   { id: 'someday', label: 'Someday', icon: 'someday' },
   { id: 'archive', label: 'Archive', icon: 'archive' },
   { id: 'timer', label: 'Timer', icon: 'timer' },
@@ -17,6 +18,9 @@ export const ui = {
   draft: '',        // inline "add a task" text
   search: '',       // archive search
   archiveArea: '',  // archive area filter
+  calMode: LS.get('ardoise:calMode', 'month'), // month | week
+  calDay: null,     // selected day in the calendar (YYYY-MM-DD), null = today
+  calMonth: null,   // first day of the month shown
   focusMin: 25,
   focusTask: '',
   logged: null,     // last finished timer session, shown once

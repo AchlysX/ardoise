@@ -10,10 +10,11 @@ const reduced = () => mq('(prefers-reduced-motion: reduce)');
 
 let g = null;              // the gesture in progress
 let swallowClick = false;  // a gesture just ended: the click that follows is not a tap
+let dd = null;             // a calendar drag in progress
 
 document.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; } }, true);
 // While dragging on touch, stop the page from scrolling (rows use touch-action: pan-y so swipes reach us).
-document.addEventListener('touchmove', (e) => { if (g && (g.mode === 'drag' || g.mode === 'swipe')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', (e) => { if ((g && (g.mode === 'drag' || g.mode === 'swipe')) || (dd && dd.on)) e.preventDefault(); }, { passive: false });
 
 /**
  * opts.onSwipe(id, 'right'|'left', li) and opts.onReorder(ids, ul). opts.canReorder(ul) -> bool.
@@ -151,4 +152,56 @@ function endDrag(commit) {
   order.forEach((n) => ul.appendChild(n));
   requestAnimationFrame(() => cur.items.forEach((n) => { n.style.transition = ''; }));
   if (commit && cur.to !== cur.from) cur.done(order.map((n) => n.dataset.id));
+}
+
+/* ---------------------------------------------------------------- calendar: drag a task to another day */
+/** Elements with data-drag="<task id>" can be dropped on any [data-day] cell. onDrop(id, day). */
+export function bindDayDrag(root, onDrop) {
+  root.addEventListener('pointerdown', (e) => {
+    const c = e.target.closest('[data-drag]');
+    if (!c || e.button !== 0 || dd) return;
+    dd = { c, id: c.dataset.drag, x0: e.clientX, y0: e.clientY, pid: e.pointerId, touch: e.pointerType !== 'mouse', on: false, timer: null, over: null };
+    if (dd.touch) dd.timer = setTimeout(() => { if (dd && !dd.on) { try { navigator.vibrate && navigator.vibrate(8); } catch (err) {} begin(e); } }, LONG_PRESS);
+  });
+  const begin = (e) => {
+    dd.on = true;
+    const r = dd.c.getBoundingClientRect();
+    const ghost = dd.c.cloneNode(true);
+    ghost.classList.add('cal-ghost');
+    ghost.style.width = r.width + 'px';
+    document.body.appendChild(ghost);
+    dd.ghost = ghost; dd.dx = dd.x0 - r.left; dd.dy = dd.y0 - r.top;
+    dd.c.classList.add('lifting');
+    place(e.clientX, e.clientY);
+  };
+  const place = (x, y) => {
+    dd.ghost.style.transform = 'translate(' + (x - dd.dx) + 'px,' + (y - dd.dy) + 'px)';
+    const el = document.elementFromPoint(x, y);
+    const cell = el && el.closest('[data-day]');
+    if (dd.over && dd.over !== cell) dd.over.classList.remove('drop');
+    if (cell) cell.classList.add('drop');
+    dd.over = cell;
+  };
+  window.addEventListener('pointermove', (e) => {
+    if (!dd || e.pointerId !== dd.pid) return;
+    const dist = Math.hypot(e.clientX - dd.x0, e.clientY - dd.y0);
+    if (!dd.on) {
+      if (dd.touch) { if (dist > 8) { clearTimeout(dd.timer); dd = null; } return; }
+      if (dist > 6) begin(e); else return;
+    }
+    place(e.clientX, e.clientY);
+  });
+  const end = (e) => {
+    if (!dd || e.pointerId !== dd.pid) return;
+    clearTimeout(dd.timer);
+    const cur = dd; dd = null;
+    if (!cur.on) return;
+    swallowClick = true; setTimeout(() => { swallowClick = false; }, 50);
+    cur.ghost.remove();
+    cur.c.classList.remove('lifting');
+    if (cur.over) cur.over.classList.remove('drop');
+    if (e.type === 'pointerup' && cur.over) onDrop(cur.id, cur.over.dataset.day);
+  };
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
 }

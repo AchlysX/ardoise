@@ -7,6 +7,8 @@ import {
   getArea, getProject, taskArea, liveAreas, openProjects, areaTasks, projectTasks, tagTasks,
 } from '../store.js';
 import { linkify } from '../util.js';
+import { viewCalendar } from './calendar.js';
+import { describe } from '../recur.js';
 import { ui } from './state.js';
 
 export const PRIORITY = ['None', 'Low', 'Medium', 'High'];
@@ -45,6 +47,7 @@ export function row(t, view) {
   const cl = t.checklist || [];
   if (cl.length) meta.push('<span class="chip">' + icon('list') + cl.filter((c) => c.done).length + '/' + cl.length + '</span>');
   if ((t.images || []).length) meta.push('<span class="chip">' + icon('image') + t.images.length + '</span>');
+  if (t.recurrence && t.recurrence.freq && !done) meta.push('<span class="chip" title="' + esc(describe(t.recurrence, t.due)) + '">' + icon('repeat') + '</span>');
   if (t.estimate_min) meta.push('<span class="chip">' + esc(fmtMin(t.estimate_min)) + '</span>');
   if (t.priority) meta.push('<span class="chip p' + t.priority + '" title="' + PRIORITY[t.priority] + ' priority">' + icon('flag') + '</span>');
   (t.tags || []).forEach((g) => meta.push('<span class="chip tag">#' + esc(g) + '</span>'));
@@ -189,6 +192,7 @@ export function viewTag(tag) {
 
 export const VIEWS = {
   inbox: viewInbox, today: viewToday, upcoming: viewUpcoming, someday: viewSomeday, archive: viewArchive, timer: viewTimer,
+  calendar: () => viewCalendar(),
 };
 
 /** Render any view id, including "area:<id>", "project:<id>" and "tag:<name>". */

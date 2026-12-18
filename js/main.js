@@ -13,7 +13,8 @@ import { renderView, viewExists } from './ui/views.js';
 import { toast } from './ui/toast.js';
 import { closeSheet, sheetOpen } from './ui/sheet.js';
 import { openNew, openEdit, openSettings, openMore, openSchedule, openArea, openProject, refreshSheet, bindSheetEvents, newDefaults, fromLine, addLines } from './ui/forms.js';
-import { bindRowGestures } from './ui/gestures.js';
+import { bindRowGestures, bindDayDrag } from './ui/gestures.js';
+import { calMove } from './ui/calendar.js';
 import { splitLines } from './parse.js';
 import { pumpImages } from './images.js';
 import { startTimer, stopTimer, ensureTick, tick } from './timer.js';
@@ -22,9 +23,9 @@ import { applyTheme } from './theme.js';
 applyTheme();
 
 /* Section accent: tasks = terracotta, notes = blue, calendar = green, reminders = ochre. Only tasks exist so far. */
-const SECTION = { inbox: 'tasks', today: 'tasks', upcoming: 'tasks', someday: 'tasks', archive: 'tasks', timer: 'tasks' };
+const SECTION = { inbox: 'tasks', today: 'tasks', upcoming: 'tasks', someday: 'tasks', archive: 'tasks', timer: 'tasks', calendar: 'calendar' };
 const sectionOf = (v) => SECTION[v] || 'tasks'; // area, project and tag views are task views
-const TABS = ['inbox', 'today', 'upcoming', 'archive'];
+const TABS = ['inbox', 'today', 'upcoming', 'calendar'];
 
 /* ---------------------------------------------------------------- render */
 let lastView = null;
@@ -127,6 +128,15 @@ bindRowGestures($('#view'), {
   },
 });
 
+// Calendar: drag a task onto another day.
+bindDayDrag($('#view'), (id, day) => {
+  const t = getTask(id);
+  if (!t || t.due === day) return;
+  const before = { due: t.due, someday: t.someday };
+  patchTask(id, { due: day, someday: false });
+  toast('Moved to ' + fmtRel(day), { label: 'Undo', fn: () => patchTask(id, before) });
+});
+
 /** Live preview of what the inline box understood ("demain 14h" -> a date chip). */
 function inlineHint(text) {
   const el = $('#inlineHint');
@@ -145,6 +155,10 @@ document.addEventListener('click', (e) => {
     case 'settings': openSettings(); break;
     case 'new': openNew(); break;
     case 'new-area': openArea(); break;
+    case 'cal-pick': ui.calDay = el.dataset.v; if (el.dataset.v.slice(0, 7) !== (ui.calMonth || today()).slice(0, 7) && ui.calMode === 'month') ui.calMonth = el.dataset.v.slice(0, 7) + '-01'; render(); break;
+    case 'cal-move': calMove(Number(el.dataset.v)); render(); break;
+    case 'cal-today': ui.calDay = null; ui.calMonth = null; render(); break;
+    case 'cal-mode': ui.calMode = el.dataset.v; LS.set('ardoise:calMode', ui.calMode); render(); break;
     case 'edit-area': openArea(id); break;
     case 'new-project': openProject(null, id); break;
     case 'edit-project': openProject(id); break;

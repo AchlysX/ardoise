@@ -2,6 +2,7 @@
    French first ("demain 14h", "lundi prochain", "dans 3 jours", "15/12", "le 15", "15 déc."), a little English too.
    Pure: no DOM, no store. The caller passes the areas so "#santé" can match the "Santé" area. */
 import { today, addDays, parseKey, dayKey } from './dates.js';
+import { describe } from './recur.js';
 
 /** Lowercase, no accents: "Après-demain" -> "apres-demain". */
 export const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -139,6 +140,30 @@ export function parse(input, opts = {}) {
     }
   }
 
+  // Repeats: "tous les jours", "chaque lundi et jeudi", "toutes les 2 semaines", "tous les mois", "every week"
+  if (!ignore.has('repeat')) {
+    const f = fold(text);
+    const dayW = '(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?';
+    const mDays = new RegExp(B + '(?:tous les|chaque|every) ' + dayW + '((?:(?:,| et| and|,? &) ' + dayW + ')*)' + E, 'iu').exec(f);
+    const mUnit = new RegExp(B + '(?:(?:tous les|toutes les|chaque|every) (?:(\\d+) )?(jours?|semaines?|mois|ans?|annees?|days?|weeks?|months?|years?))' + E, 'iu').exec(f);
+    let rule = null, m = null;
+    if (mDays) {
+      m = mDays;
+      const days = (m[0].match(new RegExp(dayW, 'giu')) || []).map((w) => { const d = DAYS[w.toLowerCase().replace(/s$/, '')]; return d === 0 ? 7 : d; });
+      rule = { freq: 'weekly', interval: 1, days: Array.from(new Set(days)).sort(), mode: 'fixed' };
+    } else if (mUnit) {
+      m = mUnit;
+      const w = fold(m[2]);
+      const freq = /^(jour|day)/.test(w) ? 'daily' : /^(semaine|week)/.test(w) ? 'weekly' : /^(mois|month)/.test(w) ? 'monthly' : 'yearly';
+      rule = { freq, interval: m[1] ? parseInt(m[1], 10) : 1, mode: 'fixed' };
+    }
+    if (rule) {
+      cut(m);
+      out.recurrence = rule;
+      out.tokens.push({ kind: 'repeat', text: m[0].trim(), label: describe(rule) });
+    }
+  }
+
   // Dates and times work on a folded copy (same length, so indexes line up).
   if (!ignore.has('date')) {
     for (const [re, fn, time] of DATE_RULES) {
@@ -162,10 +187,16 @@ export function parse(input, opts = {}) {
       out.due_time = t;
       out.tokens.push({ kind: 'time', text: text.substr(m.index, m[0].length).trim(), time: t });
       cut(m);
-      if (!out.due && !ignore.has('date')) out.due = t > nowHM() ? today() : addDays(today(), 1);
+      if (!out.due && !out.recurrence && !ignore.has('date')) out.due = t > nowHM() ? today() : addDays(today(), 1);
       break;
     }
   }
+
+  if (out.recurrence && !out.due && !ignore.has('date')) {
+    const r = out.recurrence;
+    out.due = r.days && r.days.length ? r.days.map((d) => nextWeekday(d % 7, true)).sort()[0] : today();
+  }
+  if (out.recurrence && out.due && (out.recurrence.freq === 'monthly' || out.recurrence.freq === 'yearly')) out.recurrence.dom = parseKey(out.due).getDate();
 
   out.title = text.replace(/\s+/g, ' ').trim();
   if (!out.tags.length) delete out.tags;

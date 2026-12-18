@@ -2,6 +2,7 @@
    Tables: tasks, sessions (focus time log), areas, projects. */
 import { LS, uid } from './util.js';
 import { today } from './dates.js';
+import { normalize, nextDue } from './recur.js';
 
 export const TABLES = ['areas', 'projects', 'tasks', 'sessions']; // parents first
 
@@ -95,8 +96,52 @@ export function patchTask(id, patch) {
   return t;
 }
 
-export const completeTask = (id) => patchTask(id, { completed_at: new Date().toISOString() });
-export const reopenTask = (id) => patchTask(id, { completed_at: null });
+/** Completing a recurring task files it in the archive and creates the next occurrence. */
+export function completeTask(id) {
+  const t = state.db.tasks[id];
+  if (!t || t.completed_at) return t || null;
+  const now = new Date().toISOString();
+  const r = normalize(t.recurrence);
+  if (r) {
+    const series = r.series || t.id;
+    const due = nextDue(r, t.due, today());
+    let next = null;
+    if (due) {
+      next = ensureTask({
+        id: uid(), created_at: now, title: t.title, description: t.description, tags: (t.tags || []).slice(),
+        checklist: (t.checklist || []).map((c) => Object.assign({}, c, { done: false })), images: (t.images || []).slice(),
+        priority: t.priority, estimate_min: t.estimate_min, due, due_time: t.due_time, area_id: t.area_id, project_id: t.project_id,
+        source: t.source, sort_order: t.sort_order, someday: false, recurrence: Object.assign({}, r, { series }),
+      });
+      touch('tasks', next);
+    }
+    t.recurrence = Object.assign({}, r, { series }, next ? { next: next.id } : {});
+  }
+  t.completed_at = now;
+  touch('tasks', t);
+  commit();
+  return t;
+}
+/** Reopening (or undoing) a completion removes the occurrence it created, if that one is still open. */
+export function reopenTask(id) {
+  const t = state.db.tasks[id];
+  if (!t) return null;
+  const nid = t.recurrence && t.recurrence.next;
+  if (nid) {
+    const n = state.db.tasks[nid];
+    if (n && !n.completed_at && !n.deleted) touch('tasks', Object.assign(n, { deleted: true }));
+    const r = Object.assign({}, t.recurrence); delete r.next; t.recurrence = r;
+  }
+  t.completed_at = null;
+  touch('tasks', t);
+  commit();
+  return t;
+}
+/** Completed occurrences of a recurring series, newest first. */
+export const seriesHistory = (series) => liveTasks().filter((t) => t.completed_at && t.recurrence && t.recurrence.series === series)
+  .sort((a, b) => cmp(b.completed_at, a.completed_at));
+/** Tasks on a given day (open ones, plus those completed that were due then). */
+export const dayTasks = (k) => liveTasks().filter((t) => t.due === k);
 export const deleteTask = (id) => patchTask(id, { deleted: true });
 export const restoreTask = (id) => patchTask(id, { deleted: false });
 

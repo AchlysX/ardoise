@@ -7,12 +7,15 @@ Tasks and notes in one place (PWA). Formerly "Quest Log". See `PLAN.md` for the 
 - Real accounts (Supabase), each with fully separate data (row-level security)
 - English interface, French dates (lun. 15 déc., 15/12/2026), weeks start on Monday
 
-## What exists so far (phases 1 and 2)
+## What exists so far (phases 1 to 3)
 Inbox, Today, Upcoming, Someday, Archive (search + area filter), a time-logging Timer, light/dark theme, undo instead of confirmations.
 Areas (coloured) and projects with their own views, free tags, checklists, clickable links in notes, images (shrunk on the device, uploaded when online).
 Smart capture (`+` or Ctrl/Cmd+K): `demain 14h`, `lundi prochain`, `le 15`, `25 déc.`, `dans 3 jours`, `#area` or `#tag`, `!` / `!!` / `!!!` priority, `~1h` estimate. Paste several lines to add several tasks. Learned area suggestions. Month date picker.
 Lists: sort by date, priority, area, newest or your own order (drag a row; long-press first on touch). Swipe right to complete, left to schedule.
-Coming next: recurrence, calendar, notes, Google Calendar sync, MCP access. Order is in `PLAN.md`.
+Repeats: daily, weekly on chosen days, monthly, yearly, every N; on a fixed schedule or after completion. Each completion stays in the archive and creates the next one (Undo removes it). Type `tous les lundis`, `chaque mois`, `tous les 3 jours` while capturing.
+Calendar: month and week views, coming repeats shown pale, drag a task onto another day.
+Calendar feed (owner only): Settings → Calendar feed gives a private `.ics` link for Google/Apple/Outlook (served by `functions/ics/[token].js` on Cloudflare Pages).
+Coming next: notes, Google Calendar sync, MCP access. Order is in `PLAN.md`.
 
 ## Code layout
 No build step. Native ES modules.
@@ -24,13 +27,16 @@ js/main.js          entry: shell, events, login, boot
 js/store.js         local data + selectors (tasks, sessions, areas, projects)
 js/parse.js         smart capture parser (French dates, #area/#tag, !priority, ~estimate)
 js/learn.js         on-device area suggestions
+js/recur.js         repeat rules (next date, description, RRULE)
+js/ics.js           iCalendar text for the feed
+functions/ics/      Cloudflare Pages Function serving /ics/<token>.ics
 js/images.js        image shrink, IndexedDB cache, upload queue (js/idb.js)
 js/sync.js          offline-first sync with Supabase
 js/dates.js         French date formatting
 js/icons.js         line icons + wordmark
 js/theme.js         light/dark
 js/timer.js         time log
-js/ui/              views, sheets (editor, settings), date picker, swipe/drag gestures, toasts, UI state
+js/ui/              views, calendar, sheets (editor, settings), date picker, swipe/drag gestures, toasts, UI state
 vendor/fonts/       Instrument Sans, Newsreader, JetBrains Mono (self-hosted, OFL)
 supabase-setup.sql  database schema (idempotent)
 design/             logo options

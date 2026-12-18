@@ -198,3 +198,73 @@ drop policy if exists "task-images: remove own" on storage.objects;
 create policy "task-images: remove own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'task-images' and (storage.foldername(name))[1] = auth.uid()::text);
+
+------------------------------------------------------------------------ owner + calendar feed (phase 3)
+-- Owner-only features (calendar feed now; Google sync and MCP later) check this table.
+-- Add the owner once:  insert into public.ardoise_owners (user_id) select id from auth.users where email = 'you@example.com' on conflict do nothing;
+create table if not exists public.ardoise_owners (
+  user_id uuid primary key references auth.users(id) on delete cascade
+);
+alter table public.ardoise_owners enable row level security;
+drop policy if exists "ardoise_owners: read own" on public.ardoise_owners;
+create policy "ardoise_owners: read own" on public.ardoise_owners
+  for select to authenticated using (user_id = auth.uid());
+
+-- One secret feed link per owner. Not readable through the API: only the functions below touch it.
+create table if not exists public.ics_feeds (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  token       text not null unique,
+  tz          text not null default 'Europe/Paris',
+  created_at  timestamptz not null default now()
+);
+alter table public.ics_feeds enable row level security;
+
+create or replace function public.ics_feed_status()
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object(
+    'owner', exists (select 1 from public.ardoise_owners o where o.user_id = auth.uid()),
+    'token', (select f.token from public.ics_feeds f where f.user_id = auth.uid()));
+$$;
+
+-- Creates the link, or replaces it (the old link stops working).
+create or replace function public.ics_feed_create(p_tz text default 'Europe/Paris')
+returns text language plpgsql volatile security definer set search_path = '' as $$
+declare t text;
+begin
+  if not exists (select 1 from public.ardoise_owners o where o.user_id = auth.uid()) then
+    raise exception 'The calendar feed is only available on the owner account';
+  end if;
+  t := translate(encode(extensions.gen_random_bytes(24), 'base64'), '+/=', '-_');
+  insert into public.ics_feeds (user_id, token, tz) values (auth.uid(), t, coalesce(nullif(p_tz, ''), 'Europe/Paris'))
+  on conflict (user_id) do update set token = excluded.token, tz = excluded.tz, created_at = now();
+  return t;
+end;
+$$;
+
+create or replace function public.ics_feed_delete()
+returns void language sql volatile security definer set search_path = '' as $$
+  delete from public.ics_feeds where user_id = auth.uid();
+$$;
+
+-- Called by the Cloudflare function with the anon key. Returns null for an unknown token.
+create or replace function public.ics_feed(p_token text)
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object('tz', f.tz, 'tasks', coalesce((
+    select json_agg(json_build_object(
+      'id', t.id, 'title', t.title, 'description', t.description, 'due', t.due, 'due_time', t.due_time,
+      'estimate_min', t.estimate_min, 'recurrence', t.recurrence, 'checklist', t.checklist, 'priority', t.priority,
+      'updated_at', t.updated_at, 'area', a.name) order by t.due, t.due_time)
+    from public.tasks t left join public.areas a on a.id = t.area_id and not a.deleted
+    where t.user_id = f.user_id and not t.deleted and t.completed_at is null and t.due is not null
+      and t.due >= current_date - 60), '[]'::json))
+  from public.ics_feeds f where f.token = p_token and length(p_token) >= 24;
+$$;
+
+revoke all on function public.ics_feed_status() from public, anon;
+revoke all on function public.ics_feed_create(text) from public, anon;
+revoke all on function public.ics_feed_delete() from public, anon;
+revoke all on function public.ics_feed(text) from public;
+grant execute on function public.ics_feed_status() to authenticated;
+grant execute on function public.ics_feed_create(text) to authenticated;
+grant execute on function public.ics_feed_delete() to authenticated;
+grant execute on function public.ics_feed(text) to anon, authenticated;

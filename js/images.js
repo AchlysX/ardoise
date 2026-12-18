@@ -93,6 +93,9 @@ export async function removeImage(taskId, imgId) {
   const img = (t.images || []).find((i) => i.id === imgId);
   patchTask(taskId, { images: (t.images || []).filter((i) => i.id !== imgId) });
   if (!img) return;
+  // Occurrences of a recurring task share their images: keep the file while another task still uses it.
+  const shared = Object.values(state.db.tasks).some((o) => o.id !== taskId && !o.deleted && (o.images || []).some((i) => i.path === img.path));
+  if (shared) return;
   const queued = await idbGet('queue', imgId).catch(() => null);
   await idbDel('queue', imgId).catch(() => {});
   await idbDel('blobs', imgId).catch(() => {});

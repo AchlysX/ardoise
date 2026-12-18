@@ -18,6 +18,10 @@ import { ui, NAV } from './state.js';
 import { setTheme } from '../theme.js';
 import { PRIORITY } from './views.js';
 import { datePicker, monthOf, shiftMonth } from './datepicker.js';
+import { normalize, describe } from '../recur.js';
+import { seriesHistory } from '../store.js';
+import { sb } from '../supa.js';
+import { parseKey } from '../dates.js';
 import { startDrag } from './gestures.js';
 
 const ESTIMATES = [[null, '—'], [15, '15 min'], [60, '1 h'], [240, 'Half day']];
@@ -27,7 +31,7 @@ const nav = (v) => window.dispatchEvent(new CustomEvent('ardoise:nav', { detail:
 /* ---------------------------------------------------------------- capture defaults and parsing */
 /** What a new task starts with, from the view you are in. */
 export function newDefaults() {
-  const d = { due: null, due_time: null, priority: 0, estimate_min: null, someday: false, area_id: null, project_id: null, tags: [] };
+  const d = { due: null, due_time: null, priority: 0, estimate_min: null, someday: false, area_id: null, project_id: null, tags: [], recurrence: null };
   const v = ui.view;
   if (v === 'today') d.due = today();
   if (v === 'upcoming') d.due = addDays(today(), 1);
@@ -35,6 +39,7 @@ export function newDefaults() {
   if (v.startsWith('area:')) d.area_id = v.slice(5);
   if (v.startsWith('project:')) { const p = getProject(v.slice(8)); d.project_id = v.slice(8); d.area_id = p ? p.area_id || null : null; }
   if (v.startsWith('tag:')) d.tags = [v.slice(4)];
+  if (v === 'calendar') d.due = ui.calDay || today();
   return d;
 }
 
@@ -44,7 +49,7 @@ export function fromLine(line, base, ignore) {
   const b = Object.assign({}, base);
   const p = parse(line, { areas: liveAreas(), ignore });
   const f = Object.assign(b, { title: p.title || line.trim() });
-  ['due', 'due_time', 'priority', 'estimate_min', 'area_id'].forEach((k) => { if (p[k] !== undefined) f[k] = p[k]; });
+  ['due', 'due_time', 'priority', 'estimate_min', 'area_id', 'recurrence'].forEach((k) => { if (p[k] !== undefined) f[k] = p[k]; });
   if (p.area_id && p.area_id !== base.area_id) f.project_id = null;
   if (p.tags) f.tags = Array.from(new Set((b.tags || []).concat(p.tags)));
   if (f.due) f.someday = false;
@@ -127,6 +132,48 @@ function areaField(f) {
     '</div>';
 }
 
+const ISO = (k) => ((parseKey(k).getDay() + 6) % 7) + 1;
+const WD1 = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+const WDL = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+function repeatField(f) {
+  const r = normalize(f.recurrence);
+  const freq = r ? r.freq : '';
+  const unit = { daily: ['day', 'days'], weekly: ['week', 'weeks'], monthly: ['month', 'months'], yearly: ['year', 'years'] }[freq];
+  let html = '<div class="field" id="fRepeat"><span class="label">Repeat</span><div class="seg" role="group" aria-label="Repeat">' +
+    [['', 'Never'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']]
+      .map(([v, l]) => '<button type="button" class="seg-b' + (freq === v ? ' on' : '') + '" data-act="s-rep" data-v="' + v + '">' + l + '</button>').join('') + '</div>';
+  if (r) {
+    html += '<div class="rep-opts"><label class="rep-n">Every <input type="number" min="1" max="365" inputmode="numeric" data-in="rep-n" value="' + r.interval + '" aria-label="Interval"> ' + unit[r.interval === 1 ? 0 : 1] + '</label>';
+    if (freq === 'weekly') {
+      const days = r.days && r.days.length ? r.days : [ISO(f.due || today())];
+      html += '<div class="wdays" role="group" aria-label="Days of the week">' + WD1.map((l, i) =>
+        '<button type="button" class="wd' + (days.includes(i + 1) ? ' on' : '') + '" data-act="s-rep-day" data-v="' + (i + 1) + '" aria-pressed="' + days.includes(i + 1) + '" aria-label="' + WDL[i] + '">' + l + '</button>').join('') + '</div>';
+    }
+    html += '<div class="seg" role="group" aria-label="Next occurrence">' +
+      [['fixed', 'On schedule'], ['after', 'After completion']].map(([v, l]) => '<button type="button" class="seg-b' + (r.mode === v ? ' on' : '') + '" data-act="s-rep-mode" data-v="' + v + '">' + l + '</button>').join('') + '</div></div>' +
+      '<p class="hint">' + esc(describe(r, f.due).replace(/\.$/, '')) + '. ' + (r.mode === 'after' ? 'The next one is created when you complete this one, counted from that day.' : 'The next one is created when you complete this one.') + '</p>';
+    const hist = !isNew() && r.series ? seriesHistory(r.series) : [];
+    if (hist.length) html += '<p class="hint">' + icon('archive') + ' Done ' + hist.length + ' time' + (hist.length > 1 ? 's' : '') + ', last on ' + esc(fmtShort(hist[0].completed_at.slice(0, 10))) + '.</p>';
+  }
+  return html + '</div>';
+}
+
+/** Change the repeat rule, keeping the day-of-month and weekdays consistent with the due date. */
+function setRepeat(change) {
+  const f = cur();
+  const old = normalize(f.recurrence);
+  if (change.freq === '') { set({ recurrence: null }); return; }
+  const r = Object.assign({ interval: 1, mode: 'fixed' }, old || {}, change);
+  if (change.freq && (!old || old.freq !== change.freq)) { r.interval = 1; delete r.days; delete r.dom; }
+  const due = f.due || today();
+  if (r.freq === 'weekly' && (!r.days || !r.days.length)) r.days = [ISO(due)];
+  if (r.freq === 'monthly' || r.freq === 'yearly') r.dom = parseKey(due).getDate();
+  const patch = { recurrence: normalize(r) };
+  if (!f.due) patch.due = due;
+  set(patch);
+}
+
 function tagsField(f) {
   const tags = f.tags || [];
   const known = allTags().filter((g) => !tags.includes(g)).slice(0, 40);
@@ -191,6 +238,7 @@ function content() {
     '<label class="field"><span class="label sr">Title</span><input id="sTitle" class="title-in" placeholder="What needs doing?" value="' + esc(f.title) + '" maxlength="300" autocomplete="off" enterkeyhint="done"></label>' +
     notesField(f) + checklistField(f) + dateField(f) +
     '<div class="field"><span class="label">Time</span><input type="time" data-in="time" value="' + esc(f.due_time || '') + '" aria-label="Time of day"></div>' +
+    repeatField(f) +
     seg('Priority', 's-prio', PRIORITY.map((l, i) => [i, l]), f.priority || 0) +
     seg('Estimate', 's-est', ESTIMATES, f.estimate_min == null ? '' : f.estimate_min) +
     areaField(f) + tagsField(f) + imagesField(f) +
@@ -205,13 +253,14 @@ function liveHtml(f) {
   const s = ui.sheet;
   const tok = (s.tokens || []).map((t) => {
     const label = t.kind === 'date' ? fmtShort(t.due) : t.kind === 'time' ? t.time : t.label;
-    return '<span class="det k-' + t.kind + '">' + icon(t.kind === 'date' ? 'calendar' : t.kind === 'time' ? 'clock' : t.kind === 'priority' ? 'flag' : t.kind === 'area' ? 'area' : t.kind === 'tag' ? 'tag' : 'timer') +
+    return '<span class="det k-' + t.kind + '">' + icon(t.kind === 'date' ? 'calendar' : t.kind === 'time' ? 'clock' : t.kind === 'priority' ? 'flag' : t.kind === 'area' ? 'area' : t.kind === 'tag' ? 'tag' : t.kind === 'repeat' ? 'repeat' : 'timer') +
       esc(label) + (t.text ? '<button type="button" data-act="s-ignore" data-v="' + t.kind + '" aria-label="Keep “' + esc(t.text) + '” in the title">' + icon('x') + '</button>' : '') + '</span>';
   }).join('');
   return '<div id="sLive">' +
-    (tok ? '<div class="detected" aria-live="polite">' + tok + '</div>' : '<p class="hint cap-hint">Type dates in French: <i>demain 14h</i>, <i>lundi prochain</i>, <i>le 15</i>. <i>#area</i> or <i>#tag</i>, <i>!</i> to <i>!!!</i> for priority, <i>~1h</i> for an estimate. Paste several lines to add several tasks.</p>') +
+    (tok ? '<div class="detected" aria-live="polite">' + tok + '</div>' : '<p class="hint cap-hint">Type dates in French: <i>demain 14h</i>, <i>lundi prochain</i>, <i>le 15</i>. <i>#area</i> or <i>#tag</i>, <i>!</i> to <i>!!!</i> for priority, <i>~1h</i> for an estimate, <i>tous les lundis</i> to repeat. Paste several lines to add several tasks.</p>') +
     dateField(f) +
     '<div class="field"><span class="label">Time</span><input type="time" data-in="time" value="' + esc(f.due_time || '') + '" aria-label="Time of day"></div>' +
+    repeatField(f) +
     seg('Priority', 's-prio', PRIORITY.map((l, i) => [i, l]), f.priority || 0) +
     seg('Estimate', 's-est', ESTIMATES, f.estimate_min == null ? '' : f.estimate_min) +
     areaField(f) +
@@ -279,6 +328,7 @@ function settingsHtml() {
     (LOCAL_MODE ? 'Kept on this device only.' : use ? fmtBytes(use.used) + (use.max != null ? ' of ' + fmtBytes(use.max) + ' used' : ' used, no limit') : 'Usage unknown while offline.') +
     (imgSync.waiting ? ' · ' + imgSync.waiting + ' waiting to upload' : '') + '</p>' +
     (imgSync.err ? '<p class="err small">' + esc(imgSync.err) + '</p>' : '') + '</div>' +
+    feedHtml() +
     seg('Appearance', 's-theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], ui.theme) +
     '<div class="sheet-foot split">' + (LOCAL_MODE ? '' : '<button class="btn" data-act="s-sync">' + icon('refresh') + ' Sync now</button><button class="btn danger" data-act="s-logout">' + icon('logout') + ' Log out</button>') + '</div>'
   );
@@ -287,7 +337,7 @@ function settingsHtml() {
 function moreHtml() {
   const areas = liveAreas();
   return '<div class="sheet-head"><h2>More</h2>' + closeB + '</div><div class="menu">' +
-    NAV.filter((n) => ['someday', 'timer'].includes(n.id)).map((n) => '<button class="menu-i" data-act="s-nav" data-v="' + n.id + '">' + icon(n.icon) + '<span>' + n.label + '</span>' + icon('chevron-right') + '</button>').join('') +
+    NAV.filter((n) => ['someday', 'archive', 'timer'].includes(n.id)).map((n) => '<button class="menu-i" data-act="s-nav" data-v="' + n.id + '">' + icon(n.icon) + '<span>' + n.label + '</span>' + icon('chevron-right') + '</button>').join('') +
     '</div><div class="menu-h">Areas</div><div class="menu">' +
     areas.map((a) => '<button class="menu-i" data-act="s-nav" data-v="area:' + esc(a.id) + '"><i class="sw c-' + esc(a.color) + '"></i><span>' + esc(a.name) + '</span>' + icon('chevron-right') + '</button>' +
       liveProjects(a.id).filter((p) => !p.completed_at).map((p) => '<button class="menu-i sub" data-act="s-nav" data-v="project:' + esc(p.id) + '">' + icon('project') + '<span>' + esc(p.name) + '</span>' + icon('chevron-right') + '</button>').join('')).join('') +
@@ -295,6 +345,48 @@ function moreHtml() {
     '<button class="menu-i muted-i" data-act="s-new-area">' + icon('plus') + '<span>New area</span></button>' +
     '<button class="menu-i muted-i" data-act="s-new-project">' + icon('plus') + '<span>New project</span></button></div>' +
     '<div class="menu"><button class="menu-i" data-act="s-settings">' + icon('settings') + '<span>Settings</span>' + icon('chevron-right') + '</button></div>';
+}
+
+/* ---------------------------------------------------------------- calendar feed (.ics), owner account only */
+const feedUrl = (token) => location.origin + '/ics/' + token + '.ics';
+
+function feedHtml() {
+  if (LOCAL_MODE) return '';
+  const f = ui.sheet.feed;
+  if (!f) return '<div class="field"><span class="label">Calendar feed</span><p class="hint">Checking…</p></div>';
+  if (f.denied) return '';
+  if (f.error) return '<div class="field"><span class="label">Calendar feed</span><p class="err small">' + esc(f.error) + '</p></div>';
+  return '<div class="field"><span class="label">Calendar feed</span>' +
+    (f.token
+      ? '<p class="hint">Subscribe to this link in Google Calendar, Apple Calendar or Outlook to see your dated tasks there (read-only, refreshed by the calendar app every few hours). Anyone with the link can read them.</p>' +
+        '<div class="feed"><input readonly value="' + esc(feedUrl(f.token)) + '" aria-label="Feed link" id="feedUrl"><button class="btn" data-act="s-feed" data-v="copy">' + icon('copy') + ' Copy</button></div>' +
+        '<div class="row"><button class="btn" data-act="s-feed" data-v="reset">' + icon('refresh') + ' New link</button><button class="btn danger" data-act="s-feed" data-v="off">Turn off</button></div>'
+      : '<p class="hint">Show your dated tasks in another calendar app with a private, read-only link.</p><div class="row"><button class="btn" data-act="s-feed" data-v="on">Create feed link</button></div>') +
+    '</div>';
+}
+
+async function loadFeed() {
+  if (LOCAL_MODE || !sb || !navigator.onLine) return { error: 'Connect to the internet to manage the calendar feed.' };
+  const { data, error } = await sb.rpc('ics_feed_status');
+  if (error) return /function|schema cache/i.test(error.message) ? { error: 'Not set up yet: run supabase-setup.sql.' } : { error: error.message };
+  if (!data || !data.owner) return { denied: true };
+  return { token: data.token || null };
+}
+
+async function feedAction(v) {
+  const s = ui.sheet;
+  if (v === 'copy') {
+    const url = feedUrl(s.feed.token);
+    try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { const i = $('#feedUrl'); if (i) { i.select(); } toast('Select the link and copy it'); }
+    return;
+  }
+  const call = v === 'off' ? sb.rpc('ics_feed_delete') : sb.rpc('ics_feed_create', { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris' });
+  const { data, error } = await call;
+  if (error) { toast('Could not change the feed: ' + error.message.slice(0, 80)); return; }
+  if (ui.sheet !== s) return;
+  s.feed = { token: v === 'off' ? null : data };
+  render();
+  toast(v === 'off' ? 'Feed turned off. The old link no longer works.' : v === 'reset' ? 'New link created. The old one no longer works.' : 'Feed link created');
 }
 
 /* ---------------------------------------------------------------- openers */
@@ -331,7 +423,9 @@ export function openProject(id, areaId) {
 export function openSettings() {
   ui.sheet = { mode: 'settings' };
   openSheet(content(), done);
-  storageUse().then((u) => { if (ui.sheet && ui.sheet.mode === 'settings') { ui.sheet.use = u; render(); } });
+  const s = ui.sheet;
+  storageUse().then((u) => { if (ui.sheet === s) { s.use = u; render(); } });
+  if (!LOCAL_MODE) loadFeed().then((f) => { if (ui.sheet === s) { s.feed = f; render(); } });
 }
 export function openMore() { ui.sheet = { mode: 'more' }; openSheet(content(), done); }
 export const refreshSheet = () => { if (ui.sheet && ui.sheet.mode === 'settings') render(); };
@@ -429,6 +523,17 @@ export function bindSheetEvents() {
         else schedule(s.id, { due: dayFor(v), someday: false });
         break;
       case 's-prio': set({ priority: Number(v) }); break;
+      case 's-rep': setRepeat({ freq: v }); break;
+      case 's-rep-mode': setRepeat({ mode: v }); break;
+      case 's-rep-day': {
+        const r = normalize(cur().recurrence);
+        const d = Number(v);
+        let days = (r.days && r.days.length ? r.days : [ISO(cur().due || today())]).slice();
+        days = days.includes(d) ? days.filter((x) => x !== d) : days.concat(d);
+        if (days.length) setRepeat({ days });
+        break;
+      }
+      case 's-feed': feedAction(v); break;
       case 's-est': set({ estimate_min: v === '' ? null : Number(v) }); break;
       case 's-someday': set({ someday: !cur().someday }); break;
       case 's-area': set({ area_id: v || null }); break;
@@ -550,6 +655,7 @@ export function bindSheetEvents() {
     if (!s) return;
     const k = e.target.dataset.in;
     if (k === 'time') set({ due_time: e.target.value || null }, { quiet: true });
+    if (k === 'rep-n') setRepeat({ interval: Math.max(1, parseInt(e.target.value, 10) || 1) });
     if (k === 'project') {
       const p = getProject(e.target.value);
       set(p ? { project_id: p.id, area_id: p.area_id || cur().area_id || null } : { project_id: null });
