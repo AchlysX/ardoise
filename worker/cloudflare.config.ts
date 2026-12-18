@@ -13,10 +13,10 @@ export default defineConfig({
       STATE: bindings.kv(), // Google tokens and sync state, keyed by user id
       SUPABASE_URL: bindings.text("https://aonhmzowzbpzpnxpbgfg.supabase.co"),
       SUPABASE_ANON_KEY: bindings.text("sb_publishable_FYxH15SjSGZSmbwLJkIwsA_uExOowWn"),
-      APP_ORIGINS: bindings.text("https://quests.benlafqih.com,https://quest-task-manager.pages.dev,https://ardoise.quest-task-manager.pages.dev,http://127.0.0.1:8765,http://localhost:8765"),
+      APP_ORIGINS: bindings.text("https://ardoise.benlafqih.com,https://quests.benlafqih.com,https://quest-task-manager.pages.dev,https://ardoise.quest-task-manager.pages.dev,http://127.0.0.1:8765,http://localhost:8765"),
       GOOGLE_CLIENT_ID: bindings.text(""),
       VAPID_PUBLIC: bindings.text("BAZiqrL4nBVMDTUptxOzDidgtQnPHkHyM2XyoCWeJfROV3njVek82qgkwrFFknX2Fo--Xjf-kbml_CTMxAOegP4"),
-      VAPID_SUBJECT: bindings.text("https://quests.benlafqih.com"),
+      VAPID_SUBJECT: bindings.text("https://ardoise.benlafqih.com"),
       WORKER_KEY: bindings.secret(), // proves the Worker to the Ardoise database functions
       GOOGLE_CLIENT_SECRET: bindings.secret(),
       VAPID_PRIVATE_JWK: bindings.secret(),
