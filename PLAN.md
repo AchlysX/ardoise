@@ -74,7 +74,7 @@ Rebrand and rebuild of Quest Log. Decisions below were settled in the grilling r
 
 ## Status (updated 2026-12-18)
 - Phase 1 is DONE and committed on branch `ardoise`: rebrand, ES-module split, design system, Inbox/Today/Upcoming/Someday/Archive, quick capture, task editor (notes, date, time, priority, estimate), timer as time log, schema migration SQL.
-- Nothing is deployed. The branch is not merged into `main`.
+- 2026-12-18: Ardoise replaced Quest Log in production. `main` was fast-forwarded to `ardoise` (7956953) and serves quests.benlafqih.com. The old app is kept on branch `quest-log-legacy` (b6738aa; preview at quest-log-legacy.quest-task-manager.pages.dev). Work continues on `ardoise`; `main` moves only with the owner's go-ahead. Old game columns (size, xp, boss_date, boss_win, sessions.xp) are still in the database; drop them later, after the owner confirms nothing is missing.
 - The owner has not yet chosen a logo (options in `design/logo-options.html`; the app uses option A).
 - Resolved: Reminders accent is ochre. Reuse the existing Supabase project. Guests keep tasks and notes only.
 - Phase 2 is DONE on branch `ardoise` (local only, verified in desktop Chrome and a 390px frame): areas, projects, tags, checklists, clickable links, images (Supabase Storage bucket `task-images`, 50 MB cap per account unless listed in `storage_quota`), smart capture, learned area suggestions, month date picker, sort by area/manual, drag-to-reorder, swipe gestures.
