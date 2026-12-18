@@ -62,6 +62,7 @@ alter table public.tasks add column if not exists recurrence    jsonb;
 alter table public.tasks add column if not exists source        text;
 alter table public.tasks add column if not exists someday       boolean          not null default false;
 alter table public.tasks add column if not exists sort_order    double precision not null default 0;
+alter table public.tasks add column if not exists images        jsonb            not null default '[]'::jsonb;
 
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'tasks_priority_range') then
@@ -138,3 +139,62 @@ create policy "areas: own rows" on public.areas
 drop policy if exists "projects: own rows" on public.projects;
 create policy "projects: own rows" on public.projects
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+------------------------------------------------------------------------ task images (phase 2)
+-- Private bucket. Each account can only read, add and remove files in its own folder (<user id>/...).
+-- Every account is capped at 50 MB of images, except accounts listed in storage_quota with max_bytes = null.
+-- To lift the cap on your own (owner) account, run once, with your login email:
+--   insert into public.storage_quota (user_id, max_bytes)
+--   select id, null from auth.users where email = 'you@example.com'
+--   on conflict (user_id) do update set max_bytes = excluded.max_bytes;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('task-images', 'task-images', false, 5242880, array['image/webp', 'image/jpeg', 'image/png'])
+on conflict (id) do nothing;
+
+create table if not exists public.storage_quota (
+  user_id    uuid primary key references auth.users(id) on delete cascade,
+  max_bytes  bigint            -- null = no cap
+);
+alter table public.storage_quota enable row level security;
+drop policy if exists "storage_quota: read own" on public.storage_quota;
+create policy "storage_quota: read own" on public.storage_quota
+  for select to authenticated using (user_id = auth.uid());
+-- No insert/update policy on purpose: only the owner changes quotas, from the SQL editor.
+
+-- Bytes used and the cap for the signed-in account. The app shows it in Settings.
+create or replace function public.image_storage()
+returns table (used_bytes bigint, max_bytes bigint)
+language sql stable security definer set search_path = '' as $$
+  select
+    coalesce((select sum((o.metadata->>'size')::bigint) from storage.objects o
+              where o.bucket_id = 'task-images' and (storage.foldername(o.name))[1] = auth.uid()::text), 0)::bigint,
+    case when q.user_id is null then 52428800::bigint else q.max_bytes end
+  from (select 1) one
+  left join public.storage_quota q on q.user_id = auth.uid();
+$$;
+revoke all on function public.image_storage() from public, anon;
+grant execute on function public.image_storage() to authenticated;
+
+create or replace function public.image_storage_ok()
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select s.max_bytes is null or s.used_bytes < s.max_bytes from public.image_storage() s;
+$$;
+revoke all on function public.image_storage_ok() from public, anon;
+grant execute on function public.image_storage_ok() to authenticated;
+
+drop policy if exists "task-images: read own" on storage.objects;
+create policy "task-images: read own" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'task-images' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "task-images: add own" on storage.objects;
+create policy "task-images: add own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'task-images' and (storage.foldername(name))[1] = auth.uid()::text and public.image_storage_ok());
+
+drop policy if exists "task-images: remove own" on storage.objects;
+create policy "task-images: remove own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'task-images' and (storage.foldername(name))[1] = auth.uid()::text);

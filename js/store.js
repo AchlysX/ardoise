@@ -16,7 +16,7 @@ const emit = (ev) => subs[ev].forEach((f) => f());
 const TASK_DEFAULTS = () => ({
   description: '', checklist: [], tags: [], priority: 0, estimate_min: null, due: null, due_time: null,
   area_id: null, project_id: null, recurrence: null, source: null, someday: false, sort_order: 0,
-  completed_at: null, deleted: false,
+  completed_at: null, deleted: false, images: [],
 });
 const LEGACY_SIZE_MIN = { S: 15, M: 60, L: 240 };
 
@@ -68,13 +68,22 @@ export const getTask = (id) => state.db.tasks[id];
 export const liveTasks = () => Object.values(state.db.tasks).filter((t) => !t.deleted);
 export const openTasks = () => liveTasks().filter((t) => !t.completed_at);
 
-export function addTask(f) {
+/** New tasks go to the top of a manually sorted list. */
+const topOrder = () => openTasks().reduce((m, t) => Math.min(m, t.sort_order || 0), 0) - 1;
+
+export function addTask(f, opts) {
   const title = (f.title || '').trim();
   if (!title) return null;
-  const t = ensureTask(Object.assign({ id: uid(), created_at: new Date().toISOString() }, f, { title }));
+  const t = ensureTask(Object.assign({ id: uid(), created_at: new Date().toISOString(), sort_order: topOrder() }, f, { title }));
   touch('tasks', t);
-  commit();
+  if (!(opts && opts.batch)) commit();
   return t;
+}
+
+/** Several patches, one save and one re-render. patches: [[id, patch], ...] */
+export function patchTasks(patches) {
+  patches.forEach(([id, patch]) => { const t = state.db.tasks[id]; if (t) touch('tasks', Object.assign(t, patch)); });
+  commit();
 }
 
 export function patchTask(id, patch) {
@@ -100,8 +109,51 @@ export function addSession(minutes, taskId) {
 }
 export const allSessions = () => Object.values(state.db.sessions);
 
+/* ---- areas and projects */
+export const AREA_COLORS = ['terracotta', 'blue', 'green', 'ochre', 'graphite'];
+const byOrder = (a, b) => (a.sort_order || 0) - (b.sort_order || 0) || cmp(a.created_at, b.created_at);
+
+export const getArea = (id) => (id && state.db.areas[id] && !state.db.areas[id].deleted ? state.db.areas[id] : null);
+export const getProject = (id) => (id && state.db.projects[id] && !state.db.projects[id].deleted ? state.db.projects[id] : null);
+export const liveAreas = () => Object.values(state.db.areas).filter((a) => !a.deleted).sort(byOrder);
+export const liveProjects = (areaId) =>
+  Object.values(state.db.projects).filter((p) => !p.deleted && (areaId === undefined || (p.area_id || null) === areaId)).sort((a, b) => cmp(a.created_at, b.created_at));
+export const openProjects = (areaId) => liveProjects(areaId).filter((p) => !p.completed_at);
+
+export function addArea(f) {
+  const name = (f.name || '').trim();
+  if (!name) return null;
+  const order = liveAreas().reduce((m, a) => Math.max(m, a.sort_order || 0), 0) + 1;
+  const a = Object.assign({ id: uid(), name, color: 'terracotta', sort_order: order, deleted: false, created_at: new Date().toISOString() }, f, { name });
+  touch('areas', a); commit();
+  return a;
+}
+export function patchArea(id, patch) { const a = state.db.areas[id]; if (!a) return null; touch('areas', Object.assign(a, patch)); commit(); return a; }
+
+export function addProject(f) {
+  const name = (f.name || '').trim();
+  if (!name) return null;
+  const p = Object.assign({ id: uid(), name, area_id: null, notes: '', completed_at: null, deleted: false, created_at: new Date().toISOString() }, f, { name });
+  touch('projects', p); commit();
+  return p;
+}
+export function patchProject(id, patch) { const p = state.db.projects[id]; if (!p) return null; touch('projects', Object.assign(p, patch)); commit(); return p; }
+
+/** The area a task belongs to: its own, or its project's. */
+export const taskArea = (t) => getArea(t.area_id) || (getProject(t.project_id) && getArea(getProject(t.project_id).area_id)) || null;
+
+/** Every tag in use, most used first. */
+export function allTags() {
+  const n = new Map();
+  liveTasks().forEach((t) => (t.tags || []).forEach((g) => n.set(g, (n.get(g) || 0) + 1)));
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([g]) => g);
+}
+
 /* ---- views (selectors) */
 const isInbox = (t) => !t.due && !t.someday && !t.area_id && !t.project_id;
+export const areaTasks = (id) => openTasks().filter((t) => t.area_id === id || (t.project_id && getProject(t.project_id) && getProject(t.project_id).area_id === id));
+export const projectTasks = (id) => openTasks().filter((t) => t.project_id === id);
+export const tagTasks = (tag) => openTasks().filter((t) => (t.tags || []).includes(tag));
 
 export const inboxTasks = () => openTasks().filter(isInbox);
 export const todayTasks = () => openTasks().filter((t) => t.due && t.due <= today());
@@ -114,5 +166,8 @@ export const SORTS = {
   date: (a, b) => cmp(a.due || '9999', b.due || '9999') || cmp(a.due_time || '99', b.due_time || '99') || b.priority - a.priority || cmp(a.created_at, b.created_at),
   priority: (a, b) => b.priority - a.priority || cmp(a.due || '9999', b.due || '9999') || cmp(a.created_at, b.created_at),
   created: (a, b) => cmp(b.created_at, a.created_at),
+  area: (a, b) => cmp(areaKey(a), areaKey(b)) || SORTS.date(a, b),
+  manual: (a, b) => (a.sort_order || 0) - (b.sort_order || 0) || cmp(b.created_at, a.created_at),
 };
+function areaKey(t) { const a = taskArea(t); return a ? String(1e6 + (a.sort_order || 0)).padStart(12, '0') + a.name : '~'; }
 function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }

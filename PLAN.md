@@ -72,10 +72,13 @@ Rebrand and rebuild of Quest Log. Decisions below were settled in the grilling r
 - Supabase free plan has 2 active projects; Ardoise may need a slot the owner's other apps already use.
 - Research on productivity methods was mostly vendor content; the review and "plan my day" features are design judgement, not proven.
 
-## Status (updated 2026-12-15)
+## Status (updated 2026-12-18)
 - Phase 1 is DONE and committed on branch `ardoise`: rebrand, ES-module split, design system, Inbox/Today/Upcoming/Someday/Archive, quick capture, task editor (notes, date, time, priority, estimate), timer as time log, schema migration SQL.
 - NOT yet done: `supabase-setup.sql` has not been run on the live database (the owner runs it themselves after reading it), so real sync is untested. Nothing is deployed. The branch is not merged into `main`.
 - The owner has not yet chosen a logo (options in `design/logo-options.html`; the app uses option A).
 - Resolved: Reminders accent is ochre. Reuse the existing Supabase project. Guests keep tasks and notes only.
-- Next: phase 2 (areas, projects, tags, checklists, clickable links, images, smart capture with typed French dates and `#area` / `!priority` parsing, auto-categorize suggestions, drag-to-reorder, swipe gestures). Then phases 3 to 7 as listed above.
+- Phase 2 is DONE on branch `ardoise` (local only, verified in desktop Chrome and a 390px frame): areas, projects, tags, checklists, clickable links, images (Supabase Storage bucket `task-images`, 50 MB cap per account unless listed in `storage_quota`), smart capture, learned area suggestions, month date picker, sort by area/manual, drag-to-reorder, swipe gestures.
+- Defaults chosen in phase 2 (change if wanted): `#word` sets the area when it matches one, otherwise a tag; `!` low, `!!` medium, `!!!` high; the owner's image cap is lifted by the commented SQL at the end of `supabase-setup.sql`.
+- Still to run: the updated `supabase-setup.sql` (adds `tasks.images`, the bucket, quota table and storage policies). Image upload and real sync remain untested until then.
+- Next: phase 3 (recurrence, calendar views, `.ics` feed).
 - Known gaps in phase 1: no swipe gestures, no drag reorder, date entry is chips plus a native picker (no typed parsing), no areas/projects UI yet (tables exist), `linear()` spring easing and iPhone Safari not tested on a real device.

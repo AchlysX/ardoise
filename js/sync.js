@@ -1,6 +1,7 @@
 /* Offline-first sync with Supabase. Last write wins. Each table is pushed (dirty rows) then pulled (rows changed since the cursor). */
 import { sb, LOCAL_MODE } from './supa.js';
 import { state, TABLES, save, on, refresh, ensureTask } from './store.js';
+import { pumpImages } from './images.js';
 
 export const sync = { state: LOCAL_MODE ? 'local' : 'idle', at: null, err: '' };
 
@@ -71,6 +72,7 @@ export async function runSync(manual) {
     }
     save();
     set('synced');
+    pumpImages();
   } catch (err) {
     save();
     set(navigator.onLine ? 'error' : 'offline', hint(err));

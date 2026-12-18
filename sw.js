@@ -1,11 +1,12 @@
 /* Ardoise service worker: the app loads and works offline.
    Strategy: serve from cache instantly, refresh the cache in the background (stale-while-revalidate).
    Bump VERSION when you ship changes so old caches are cleaned up. */
-const VERSION = 'ardoise-v1';
+const VERSION = 'ardoise-v2';
 const CORE = [
   './', 'index.html', 'css/app.css', 'config.js', 'manifest.webmanifest', 'vendor/supabase.js',
   'js/main.js', 'js/util.js', 'js/dates.js', 'js/icons.js', 'js/supa.js', 'js/store.js', 'js/sync.js', 'js/timer.js', 'js/theme.js',
-  'js/ui/state.js', 'js/ui/toast.js', 'js/ui/sheet.js', 'js/ui/views.js', 'js/ui/forms.js',
+  'js/parse.js', 'js/learn.js', 'js/idb.js', 'js/images.js',
+  'js/ui/state.js', 'js/ui/toast.js', 'js/ui/sheet.js', 'js/ui/views.js', 'js/ui/forms.js', 'js/ui/datepicker.js', 'js/ui/gestures.js',
   'vendor/fonts/instrument-sans.woff2', 'vendor/fonts/newsreader.woff2', 'vendor/fonts/newsreader-italic.woff2', 'vendor/fonts/jetbrains-mono.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];

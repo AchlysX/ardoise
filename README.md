@@ -7,9 +7,12 @@ Tasks and notes in one place (PWA). Formerly "Quest Log". See `PLAN.md` for the 
 - Real accounts (Supabase), each with fully separate data (row-level security)
 - English interface, French dates (lun. 15 déc., 15/12/2026), weeks start on Monday
 
-## What exists so far (phase 1)
-Inbox, Today, Upcoming, Someday, Archive, a time-logging Timer, quick capture (`+` or Ctrl/Cmd+K), a task editor (notes, date, time, priority, estimate), undo instead of confirmations, light/dark theme.
-Coming next: areas/projects/tags, checklists, links, images, smart date entry, recurrence, calendar, notes, Google Calendar sync, MCP access. Order is in `PLAN.md`.
+## What exists so far (phases 1 and 2)
+Inbox, Today, Upcoming, Someday, Archive (search + area filter), a time-logging Timer, light/dark theme, undo instead of confirmations.
+Areas (coloured) and projects with their own views, free tags, checklists, clickable links in notes, images (shrunk on the device, uploaded when online).
+Smart capture (`+` or Ctrl/Cmd+K): `demain 14h`, `lundi prochain`, `le 15`, `25 déc.`, `dans 3 jours`, `#area` or `#tag`, `!` / `!!` / `!!!` priority, `~1h` estimate. Paste several lines to add several tasks. Learned area suggestions. Month date picker.
+Lists: sort by date, priority, area, newest or your own order (drag a row; long-press first on touch). Swipe right to complete, left to schedule.
+Coming next: recurrence, calendar, notes, Google Calendar sync, MCP access. Order is in `PLAN.md`.
 
 ## Code layout
 No build step. Native ES modules.
@@ -19,12 +22,15 @@ index.html          shell
 css/app.css         design system (tokens at the top)
 js/main.js          entry: shell, events, login, boot
 js/store.js         local data + selectors (tasks, sessions, areas, projects)
+js/parse.js         smart capture parser (French dates, #area/#tag, !priority, ~estimate)
+js/learn.js         on-device area suggestions
+js/images.js        image shrink, IndexedDB cache, upload queue (js/idb.js)
 js/sync.js          offline-first sync with Supabase
 js/dates.js         French date formatting
 js/icons.js         line icons + wordmark
 js/theme.js         light/dark
 js/timer.js         time log
-js/ui/              views, sheets (editor, settings), toasts, UI state
+js/ui/              views, sheets (editor, settings), date picker, swipe/drag gestures, toasts, UI state
 vendor/fonts/       Instrument Sans, Newsreader, JetBrains Mono (self-hosted, OFL)
 supabase-setup.sql  database schema (idempotent)
 design/             logo options

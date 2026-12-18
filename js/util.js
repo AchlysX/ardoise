@@ -26,3 +26,17 @@ export const debounce = (fn, ms) => {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 };
+
+/** Escaped text with web links made clickable and line breaks kept. "www.x.fr" works too. */
+export function linkify(text) {
+  const re = /\b((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]])/gi;
+  let out = '', last = 0, m;
+  const s = String(text || '');
+  while ((m = re.exec(s))) {
+    out += esc(s.slice(last, m.index));
+    const href = /^www\./i.test(m[1]) ? 'https://' + m[1] : m[1];
+    out += '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(m[1].replace(/^https?:\/\//i, '').replace(/\/$/, '')) + '</a>';
+    last = m.index + m[0].length;
+  }
+  return (out + esc(s.slice(last))).replace(/\n/g, '<br>');
+}

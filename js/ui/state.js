@@ -16,8 +16,9 @@ export const ui = {
   theme: LS.get('ardoise:theme', 'auto'), // auto | light | dark
   draft: '',        // inline "add a task" text
   search: '',       // archive search
+  archiveArea: '',  // archive area filter
   focusMin: 25,
   focusTask: '',
   logged: null,     // last finished timer session, shown once
-  sheet: null,      // { mode:'new'|'edit'|'settings'|'more', id?, draft? }
+  sheet: null,      // { mode:'new'|'edit'|'schedule'|'area'|'project'|'settings'|'more', id?, draft?, cal? }
 };
